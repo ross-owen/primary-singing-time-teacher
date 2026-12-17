@@ -1,9 +1,9 @@
-# Primary Sing — Docker Setup (Windows PowerShell)
+# Primary Sing - Docker Setup (Windows PowerShell)
 $ErrorActionPreference = "Stop"
 
 Set-Location $PSScriptRoot
 
-Write-Host "=== Primary Sing — Docker Setup (Windows) ===" -ForegroundColor Cyan
+Write-Host "=== Primary Sing - Docker Setup (Windows) ===" -ForegroundColor Cyan
 
 # 1. Verify Docker CLI is installed
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
