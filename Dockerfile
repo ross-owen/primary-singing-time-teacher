@@ -1,9 +1,9 @@
-FROM node:22-alpine AS base
+FROM node:22-slim AS base
 WORKDIR /app
 
-# Install dependencies
+# Install dependencies (using --legacy-peer-deps for Vite 8 / esbuild peer alignment)
 COPY package.json package-lock.json* ./
-RUN npm install
+RUN npm install --legacy-peer-deps
 
 # Copy application source and assets
 COPY . .
