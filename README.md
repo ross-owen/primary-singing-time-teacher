@@ -1,11 +1,33 @@
-<div align="center">
+# Primary Sing — Church Primary Music Slideshow
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A local web application for teaching Primary songs with auto-generated lyric slides, side-by-side artwork, and progressive random word hiding.
 
-  <h1>Built with AI Studio</h2>
+## Quick Start with Docker & PostgreSQL
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+### Windows (PowerShell)
+Right-click `start.ps1` and choose **Run with PowerShell**, or run in a PowerShell terminal:
+```powershell
+.\start.ps1
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+### Linux / macOS (Bash)
+```bash
+chmod +x start.sh
+./start.sh
+```
 
-</div>
+### Manual Docker Compose
+```bash
+docker compose up --build -d
+```
+
+Once started, open your browser to `http://localhost:3000`.
+
+PostgreSQL data is persisted in the `pgdata` Docker volume. Both songs/lyrics and uploaded or URL-imported pictures are stored directly in PostgreSQL (`songs` and `pictures` tables).
+
+## Local Development (Without Docker)
+
+```bash
+npm install
+npm run dev
+```

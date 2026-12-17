@@ -1,0 +1,579 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  EyeOff,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Music,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type { PictureItem, Song } from '../types.ts';
+import {
+  getHiddenStats,
+  hideAllWordsOnSlides,
+  hideMoreWordsOnSlides,
+  splitLyricsIntoSlides,
+  type HiddenWordsMap,
+} from '../utils/slideSplitter.ts';
+
+interface PresentationModeProps {
+  song: Song;
+  allSongs: Song[];
+  pictures: PictureItem[];
+  initialWordsToHide: number;
+  onSelectSong: (song: Song) => void;
+  onExit: () => void;
+}
+
+const SLIDE_BG = '#F8FAFC';
+
+export const PresentationMode: React.FC<PresentationModeProps> = ({
+  song,
+  allSongs,
+  pictures,
+  initialWordsToHide,
+  onSelectSong,
+  onExit,
+}) => {
+  const slides = useMemo(
+    () => splitLyricsIntoSlides(song.lyrics, song.wordsPerSlide),
+    [song.lyrics, song.wordsPerSlide],
+  );
+
+  const pictureMap = useMemo(() => {
+    const map = new Map<string, PictureItem>();
+    for (const pic of pictures) {
+      map.set(pic.id, pic);
+    }
+    return map;
+  }, [pictures]);
+
+  const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+  const [showEndRoundPanel, setShowEndRoundPanel] = useState(false);
+  const [roundNumber, setRoundNumber] = useState(initialWordsToHide > 0 ? 1 : 0);
+  const [wordsToHideStep, setWordsToHideStep] = useState<number>(
+    initialWordsToHide > 0 ? initialWordsToHide : 2,
+  );
+  const [hiddenMap, setHiddenMap] = useState<HiddenWordsMap>(() => {
+    if (initialWordsToHide > 0) {
+      return hideMoreWordsOnSlides(slides, {}, initialWordsToHide);
+    }
+    return {};
+  });
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(
+    Boolean(typeof document !== 'undefined' && document.fullscreenElement),
+  );
+  const [showSongPicker, setShowSongPicker] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  // Reset state whenever a new song is selected
+  useEffect(() => {
+    const nextSlides = splitLyricsIntoSlides(song.lyrics, song.wordsPerSlide);
+    setCurrentSlideIndex(0);
+    setShowEndRoundPanel(false);
+    setRoundNumber(initialWordsToHide > 0 ? 1 : 0);
+    setHiddenMap(
+      initialWordsToHide > 0
+        ? hideMoreWordsOnSlides(nextSlides, {}, initialWordsToHide)
+        : {},
+    );
+    setShowSongPicker(false);
+  }, [song.id, song.lyrics, song.wordsPerSlide, initialWordsToHide]);
+
+  // Listen to native fullscreen changes
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const handleExit = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    onExit();
+  }, [onExit]);
+
+  const stats = useMemo(() => getHiddenStats(slides, hiddenMap), [slides, hiddenMap]);
+
+  const goToNext = useCallback(() => {
+    if (showEndRoundPanel) return;
+    if (currentSlideIndex < slides.length - 1) {
+      setCurrentSlideIndex((idx) => idx + 1);
+    } else {
+      setShowEndRoundPanel(true);
+    }
+  }, [currentSlideIndex, slides.length, showEndRoundPanel]);
+
+  const goToPrev = useCallback(() => {
+    if (showEndRoundPanel) {
+      setShowEndRoundPanel(false);
+      return;
+    }
+    if (currentSlideIndex > 0) {
+      setCurrentSlideIndex((idx) => idx - 1);
+    }
+  }, [currentSlideIndex, showEndRoundPanel]);
+
+  // Keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+        e.preventDefault();
+        goToNext();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        goToPrev();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goToNext, goToPrev]);
+
+  const handleHideMoreWords = (amount: number, restartFromFirstSlide: boolean) => {
+    setHiddenMap((prev) => hideMoreWordsOnSlides(slides, prev, amount));
+    setRoundNumber((r) => r + 1);
+    setShowEndRoundPanel(false);
+    if (restartFromFirstSlide) {
+      setCurrentSlideIndex(0);
+    }
+  };
+
+  const handleHideAllRemaining = (restartFromFirstSlide: boolean) => {
+    setHiddenMap(hideAllWordsOnSlides(slides));
+    setRoundNumber((r) => r + 1);
+    setShowEndRoundPanel(false);
+    if (restartFromFirstSlide) {
+      setCurrentSlideIndex(0);
+    }
+  };
+
+  const handleResetText = () => {
+    setHiddenMap({});
+    setRoundNumber(0);
+    setShowEndRoundPanel(false);
+    setCurrentSlideIndex(0);
+  };
+
+  const currentSlide = slides[currentSlideIndex];
+  const hiddenSetForCurrentSlide = new Set<number>(
+    currentSlide ? (hiddenMap[currentSlide.index] ?? []) : [],
+  );
+
+  // Resolve side picture for current slide
+  const slidePicture = useMemo(() => {
+    if (!song.pictureIds || song.pictureIds.length === 0) return null;
+    const picId = song.pictureIds[currentSlideIndex % song.pictureIds.length];
+    return pictureMap.get(picId) ?? null;
+  }, [song.pictureIds, currentSlideIndex, pictureMap]);
+
+  const effectiveSide: 'left' | 'right' =
+    song.imagePosition === 'alternate'
+      ? currentSlideIndex % 2 === 0
+        ? 'right'
+        : 'left'
+      : song.imagePosition === 'left'
+        ? 'left'
+        : 'right';
+
+  const hasValidPicture = Boolean(slidePicture && !failedImages[slidePicture.id]);
+
+  // Adaptive lyric text size based on slide word/line density so slides always fit cleanly
+  const lyricSizeClass = useMemo(() => {
+    if (!currentSlide) return 'text-4xl';
+    const wc = currentSlide.wordCount;
+    const lc = currentSlide.lines.length;
+    if (wc <= 14 && lc <= 3) {
+      return 'text-[clamp(2rem,3.6vw,3.5rem)] leading-[1.48]';
+    }
+    if (wc <= 24 && lc <= 4) {
+      return 'text-[clamp(1.75rem,3vw,2.9rem)] leading-[1.52]';
+    }
+    return 'text-[clamp(1.45rem,2.4vw,2.35rem)] leading-[1.55]';
+  }, [currentSlide]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col select-none"
+      style={{ backgroundColor: SLIDE_BG }}
+    >
+      {/* Top minimal header strip */}
+      <header className="flex items-center justify-between gap-4 border-b border-slate-200/80 bg-white/80 px-6 py-3 backdrop-blur-xs">
+        <div className="flex min-w-0 items-center gap-3">
+          <Music className="h-5 w-5 shrink-0 text-[#0284C7]" aria-hidden="true" />
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-lg font-semibold text-slate-900">
+              {song.title}
+            </h1>
+            {song.subtitle && (
+              <p className="truncate text-xs text-slate-500">{song.subtitle}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4 text-xs text-slate-600 shrink-0">
+          <span className="font-mono tabular-nums">
+            Round {roundNumber} · {stats.hiddenWords}/{stats.totalWords} hidden
+          </span>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowSongPicker((v) => !v)}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              New Song
+            </button>
+
+            {showSongPicker && (
+              <div className="absolute right-0 top-10 z-20 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+                <p className="px-2.5 py-1.5 text-xs font-semibold text-slate-500">
+                  Switch to Another Song
+                </p>
+                <div className="max-h-64 space-y-1 overflow-y-auto">
+                  {allSongs
+                    .filter((s) => !s.archived)
+                    .map((candidate) => (
+                      <button
+                        key={candidate.id}
+                        type="button"
+                        onClick={() => onSelectSong(candidate)}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                          candidate.id === song.id
+                            ? 'bg-sky-50 font-semibold text-[#0369A1]'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="truncate">{candidate.title}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Maximize2 className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExit}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            Exit
+          </button>
+        </div>
+      </header>
+
+      {/* Main Slide Canvas */}
+      <main className="flex flex-1 items-center justify-center overflow-hidden px-6 py-6 md:px-12 lg:px-16">
+        {showEndRoundPanel ? (
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+            <div className="text-center">
+              <p className="font-mono text-xs font-medium text-[#0284C7] tabular-nums">
+                Round {roundNumber} Complete · {stats.hiddenWords} of {stats.totalWords} Words Hidden
+              </p>
+              <h2 className="mt-2 font-display text-3xl font-semibold text-slate-900">
+                {stats.allHidden
+                  ? 'All Words Are Hidden!'
+                  : 'Ready to Hide More Words?'}
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                {stats.allHidden
+                  ? 'Every word across all slides is hidden. Sing it from memory, reset the text, or choose another song.'
+                  : 'Previously hidden words stay invisible, and additional random words will be hidden on every slide.'}
+              </p>
+            </div>
+
+            {!stats.allHidden && (
+              <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-5">
+                <p className="text-center text-xs font-medium text-slate-700">
+                  How many more words to hide on each slide?
+                </p>
+
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  {[1, 2, 3, 5, 8].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setWordsToHideStep(n)}
+                      className={`rounded-lg px-4 py-2 font-mono text-sm font-medium tabular-nums transition-colors ${
+                        wordsToHideStep === n
+                          ? 'bg-[#0284C7] text-white'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      +{n}
+                    </button>
+                  ))}
+
+                  <div className="ml-2 flex items-center rounded-lg border border-slate-200 bg-white">
+                    <button
+                      type="button"
+                      onClick={() => setWordsToHideStep((v) => Math.max(1, v - 1))}
+                      aria-label="Decrease words to hide"
+                      className="px-2.5 py-2 text-slate-600 hover:bg-slate-100"
+                    >
+                      <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={40}
+                      value={wordsToHideStep}
+                      onChange={(e) =>
+                        setWordsToHideStep(Math.max(1, Math.min(40, Number(e.target.value) || 1)))
+                      }
+                      aria-label="Custom number of words to hide per slide"
+                      className="w-12 text-center font-mono text-sm font-medium text-slate-900 tabular-nums focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setWordsToHideStep((v) => Math.min(40, v + 1))}
+                      aria-label="Increase words to hide"
+                      className="px-2.5 py-2 text-slate-600 hover:bg-slate-100"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleHideMoreWords(wordsToHideStep, true)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#0284C7] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#0369A1] whitespace-nowrap"
+                  >
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    Hide +{wordsToHideStep} Words/Slide & Sing Again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleHideAllRemaining(true)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+                  >
+                    <Sparkles className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                    Hide All Remaining
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEndRoundPanel(false);
+                  setCurrentSlideIndex(0);
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                Replay Current Round
+              </button>
+              <button
+                type="button"
+                onClick={handleResetText}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                Reset All Text
+              </button>
+              <button
+                type="button"
+                onClick={handleExit}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+              >
+                Choose New Song
+              </button>
+            </div>
+          </div>
+        ) : !currentSlide ? (
+          <p className="text-base text-slate-500">This song does not have any lyrics yet.</p>
+        ) : (
+          <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
+            {hasValidPicture && slidePicture && effectiveSide === 'left' && (
+              <div className="flex items-center justify-center lg:col-span-5">
+                <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
+                  <img
+                    src={slidePicture.url}
+                    alt={slidePicture.title}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedImages((prev) => ({ ...prev, [slidePicture.id]: true }))
+                    }
+                    className="aspect-4/3 w-full rounded-xl object-cover"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Lyrics Column */}
+            <div
+              className={`flex flex-col justify-center ${
+                hasValidPicture ? 'lg:col-span-7 text-left' : 'lg:col-span-12 text-center mx-auto max-w-4xl'
+              }`}
+            >
+              <div className={`font-display font-semibold tracking-tight ${lyricSizeClass}`}>
+                {currentSlide.lines.map((line, lineIdx) => (
+                  <p key={lineIdx} className="mb-3 last:mb-0">
+                    {line.tokens.map((token, tokenIdx) => {
+                      if (!token.isWord) {
+                        return <span key={tokenIdx}>{token.text}</span>;
+                      }
+                      const isHidden = hiddenSetForCurrentSlide.has(token.wordIndex);
+                      return (
+                        <span
+                          key={tokenIdx}
+                          aria-hidden={isHidden ? 'true' : undefined}
+                          style={{
+                            color: isHidden ? SLIDE_BG : '#0F172A',
+                          }}
+                          className="transition-colors duration-200"
+                        >
+                          {token.text}
+                        </span>
+                      );
+                    })}
+                  </p>
+                ))}
+              </div>
+            </div>
+
+            {hasValidPicture && slidePicture && effectiveSide === 'right' && (
+              <div className="flex items-center justify-center lg:col-span-5">
+                <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
+                  <img
+                    src={slidePicture.url}
+                    alt={slidePicture.title}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedImages((prev) => ({ ...prev, [slidePicture.id]: true }))
+                    }
+                    className="aspect-4/3 w-full rounded-xl object-cover"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Bottom Presentation Control Bar */}
+      <footer className="border-t border-slate-200/90 bg-white/95 px-4 py-3 backdrop-blur-xs md:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          {/* Slide Navigation */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={goToPrev}
+              disabled={!showEndRoundPanel && currentSlideIndex === 0}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              Prev
+            </button>
+
+            <span className="px-2 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
+              {showEndRoundPanel
+                ? `End · ${slides.length} / ${slides.length}`
+                : `Slide ${currentSlideIndex + 1} / ${slides.length}`}
+            </span>
+
+            <button
+              type="button"
+              onClick={goToNext}
+              disabled={showEndRoundPanel}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              {currentSlideIndex === slides.length - 1 ? 'Finish Round' : 'Next'}
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Progressive Word Hiding Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setWordsToHideStep((v) => Math.max(1, v - 1))}
+                aria-label="Fewer words per slide"
+                className="px-2.5 py-2 text-slate-600 hover:bg-slate-200/60"
+              >
+                <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <span className="px-2 font-mono text-xs font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                {wordsToHideStep}/slide
+              </span>
+              <button
+                type="button"
+                onClick={() => setWordsToHideStep((v) => Math.min(40, v + 1))}
+                aria-label="More words per slide"
+                className="px-2.5 py-2 text-slate-600 hover:bg-slate-200/60"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleHideMoreWords(wordsToHideStep, false)}
+              disabled={stats.allHidden}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#0369A1] disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <EyeOff className="h-4 w-4" aria-hidden="true" />
+              Hide +{wordsToHideStep} More
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleHideAllRemaining(false)}
+              disabled={stats.allHidden}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              Hide All
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetText}
+              disabled={stats.hiddenWords === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Reset Text
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+};

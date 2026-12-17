@@ -1,0 +1,370 @@
+import React, { useMemo, useState } from 'react';
+import { Check, Image as ImageIcon, X } from 'lucide-react';
+import type { CreateSongInput, ImagePosition, PictureItem, Song } from '../types.ts';
+import { splitLyricsIntoSlides } from '../utils/slideSplitter.ts';
+import { PictureUploadWidget } from './PictureUploadWidget.tsx';
+
+interface SongEditorModalProps {
+  initialSong?: Song | null;
+  pictures: PictureItem[];
+  onPictureUploaded: (pic: PictureItem) => void;
+  onSave: (input: CreateSongInput) => Promise<void>;
+  onClose: () => void;
+}
+
+export const SongEditorModal: React.FC<SongEditorModalProps> = ({
+  initialSong,
+  pictures,
+  onPictureUploaded,
+  onSave,
+  onClose,
+}) => {
+  const [title, setTitle] = useState(initialSong?.title ?? '');
+  const [subtitle, setSubtitle] = useState(initialSong?.subtitle ?? '');
+  const [lyrics, setLyrics] = useState(initialSong?.lyrics ?? '');
+  const [imagePosition, setImagePosition] = useState<ImagePosition>(
+    initialSong?.imagePosition ?? 'right',
+  );
+  const [pictureIds, setPictureIds] = useState<string[]>(
+    initialSong?.pictureIds ?? (pictures[0] ? [pictures[0].id] : []),
+  );
+  const [wordsPerSlide, setWordsPerSlide] = useState<number>(initialSong?.wordsPerSlide ?? 22);
+  const [showUploader, setShowUploader] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const previewSlides = useMemo(
+    () => splitLyricsIntoSlides(lyrics, wordsPerSlide),
+    [lyrics, wordsPerSlide],
+  );
+
+  const pictureMap = useMemo(() => {
+    const map = new Map<string, PictureItem>();
+    for (const pic of pictures) {
+      map.set(pic.id, pic);
+    }
+    return map;
+  }, [pictures]);
+
+  const togglePicture = (id: string) => {
+    setPictureIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const handleUploaded = (pic: PictureItem) => {
+    onPictureUploaded(pic);
+    setPictureIds((prev) => [...prev, pic.id]);
+    setShowUploader(false);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!title.trim()) {
+      setError('Please enter a song title.');
+      return;
+    }
+    if (!lyrics.trim()) {
+      setError('Please enter the song lyrics.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await onSave({
+        title: title.trim(),
+        subtitle: subtitle.trim(),
+        lyrics: lyrics.trim(),
+        imagePosition,
+        pictureIds,
+        wordsPerSlide,
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save song.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="song-editor-heading"
+    >
+      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <div>
+            <h2 id="song-editor-heading" className="text-xl font-semibold text-slate-900">
+              {initialSong ? 'Edit Song' : 'Add New Song'}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Slides automatically group around sentence endings to fit cleanly on screen.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close editor"
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
+          <div className="space-y-5 p-6 lg:col-span-7 lg:border-r lg:border-slate-200">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="block text-sm font-medium text-slate-800">
+                Song Title
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={160}
+                  placeholder="e.g., I Am a Child of God"
+                  className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                  required
+                />
+              </label>
+
+              <label className="block text-sm font-medium text-slate-800">
+                Author or Note (Optional)
+                <input
+                  type="text"
+                  value={subtitle}
+                  onChange={(e) => setSubtitle(e.target.value)}
+                  maxLength={160}
+                  placeholder="e.g., Children's Songbook p. 2"
+                  className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <label className="block text-sm font-medium text-slate-800">
+              Lyrics
+              <span className="ml-2 text-xs font-normal text-slate-500">
+                Separate verses with blank lines; end sentences with periods, exclamation marks, or question marks.
+              </span>
+              <textarea
+                value={lyrics}
+                onChange={(e) => setLyrics(e.target.value)}
+                rows={8}
+                maxLength={20000}
+                placeholder="Paste or type your song lyrics here..."
+                className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                required
+              />
+            </label>
+
+            <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
+              <div>
+                <div className="flex items-center justify-between text-xs font-medium text-slate-700">
+                  <label htmlFor="words-per-slide-range">Target Words Per Slide</label>
+                  <span className="font-mono tabular-nums text-slate-900">
+                    {wordsPerSlide} words
+                  </span>
+                </div>
+                <input
+                  id="words-per-slide-range"
+                  type="range"
+                  min={10}
+                  max={36}
+                  step={2}
+                  value={wordsPerSlide}
+                  onChange={(e) => setWordsPerSlide(Number(e.target.value))}
+                  className="mt-2 w-full accent-[#0284C7]"
+                />
+                <div className="mt-1 flex justify-between text-[11px] text-slate-500">
+                  <span>Larger text</span>
+                  <span>Fewer slides</span>
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-xs font-medium text-slate-700">
+                  Picture Placement on Slide
+                </span>
+                <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-slate-200/70 p-1">
+                  {(['left', 'right', 'alternate'] as const).map((pos) => (
+                    <button
+                      key={pos}
+                      type="button"
+                      onClick={() => setImagePosition(pos)}
+                      className={`rounded-md px-2 py-1.5 text-xs font-medium capitalize transition-colors whitespace-nowrap ${
+                        imagePosition === pos
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {pos}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-sm font-medium text-slate-800">
+                    Slide Pictures ({pictureIds.length} selected)
+                  </span>
+                  <p className="text-xs text-slate-500">
+                    Selected pictures cycle across the slides in order.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowUploader((v) => !v)}
+                  className="text-xs font-medium text-[#0284C7] hover:text-[#0369A1] whitespace-nowrap shrink-0"
+                >
+                  {showUploader ? 'Hide Uploader' : '+ Upload New Picture'}
+                </button>
+              </div>
+
+              {showUploader && (
+                <PictureUploadWidget compact onUploaded={handleUploaded} />
+              )}
+
+              {pictures.length === 0 ? (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+                  No pictures in your library yet. Upload one above to display alongside slides.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  {pictures.map((pic) => {
+                    const orderIdx = pictureIds.indexOf(pic.id);
+                    const selected = orderIdx !== -1;
+                    return (
+                      <button
+                        key={pic.id}
+                        type="button"
+                        onClick={() => togglePicture(pic.id)}
+                        className={`group relative overflow-hidden rounded-xl border text-left transition-all ${
+                          selected
+                            ? 'border-[#0284C7] ring-2 ring-[#0284C7]/25'
+                            : 'border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="aspect-4/3 w-full bg-slate-100">
+                          <img
+                            src={pic.url}
+                            alt={pic.title}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 bg-white px-2.5 py-2">
+                          <span className="truncate text-xs font-medium text-slate-800">
+                            {pic.title}
+                          </span>
+                          {selected && (
+                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] font-mono text-[11px] font-semibold text-white tabular-nums">
+                              {orderIdx + 1}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {error && (
+              <p role="alert" className="text-sm font-medium text-red-700">
+                {error}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col bg-slate-50 p-6 lg:col-span-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Auto-Generated Slide Preview
+              </h3>
+              <span className="font-mono text-xs text-slate-500 tabular-nums">
+                {previewSlides.length} {previewSlides.length === 1 ? 'slide' : 'slides'}
+              </span>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto pr-1">
+              {previewSlides.length === 0 ? (
+                <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+                  Type or paste lyrics on the left to preview how slides split at sentence endings.
+                </div>
+              ) : (
+                previewSlides.map((slide, idx) => {
+                  const assignedPicId =
+                    pictureIds.length > 0 ? pictureIds[idx % pictureIds.length] : null;
+                  const assignedPic = assignedPicId ? pictureMap.get(assignedPicId) : null;
+                  const slideSide =
+                    imagePosition === 'alternate'
+                      ? idx % 2 === 0
+                        ? 'Right'
+                        : 'Left'
+                      : imagePosition === 'left'
+                        ? 'Left'
+                        : 'Right';
+
+                  return (
+                    <div
+                      key={slide.index}
+                      className="rounded-xl border border-slate-200 bg-white p-4"
+                    >
+                      <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
+                        <span className="font-mono font-medium text-slate-700 tabular-nums">
+                          Slide {idx + 1}
+                        </span>
+                        <span className="tabular-nums">
+                          {slide.wordCount} words
+                          {assignedPic ? ` · Image on ${slideSide}` : ''}
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-3">
+                        {assignedPic && (
+                          <img
+                            src={assignedPic.url}
+                            alt={assignedPic.title}
+                            referrerPolicy="no-referrer"
+                            className="h-14 w-20 shrink-0 rounded-md border border-slate-200 object-cover"
+                          />
+                        )}
+                        <p className="whitespace-pre-line font-display text-sm leading-relaxed text-slate-900">
+                          {slide.text}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={saving}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0284C7] px-5 py-2 text-sm font-medium text-white hover:bg-[#0369A1] disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                {saving ? 'Saving...' : initialSong ? 'Save Changes' : 'Save Song'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

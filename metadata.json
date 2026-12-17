@@ -1,0 +1,6 @@
+{
+  "name": "Primary Sing",
+  "description": "Church Primary music teaching slideshow with auto-split lyric slides, progressive word hiding, and a persistent picture library.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
