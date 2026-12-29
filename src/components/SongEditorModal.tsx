@@ -1,7 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Image as ImageIcon, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Check, X } from 'lucide-react';
 import type { CreateSongInput, ImagePosition, PictureItem, Song } from '../types.ts';
-import { splitLyricsIntoSlides } from '../utils/slideSplitter.ts';
+import {
+  hasManualPageBreaks,
+  PAGE_BREAK_MARKER,
+  splitLyricsIntoSlides,
+} from '../utils/slideSplitter.ts';
 import { PictureUploadWidget } from './PictureUploadWidget.tsx';
 
 interface SongEditorModalProps {
@@ -32,11 +36,38 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
   const [showUploader, setShowUploader] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lyricsRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const usingManualBreaks = useMemo(() => hasManualPageBreaks(lyrics), [lyrics]);
 
   const previewSlides = useMemo(
     () => splitLyricsIntoSlides(lyrics, wordsPerSlide),
     [lyrics, wordsPerSlide],
   );
+
+  const handleInsertPageBreak = () => {
+    const el = lyricsRef.current;
+    if (!el) {
+      setLyrics((prev) => `${prev}${prev.endsWith('\n') || !prev ? '' : '\n'}${PAGE_BREAK_MARKER}\n`);
+      return;
+    }
+
+    const start = el.selectionStart ?? lyrics.length;
+    const end = el.selectionEnd ?? start;
+    const before = lyrics.slice(0, start);
+    const after = lyrics.slice(end);
+    const prefix = before.length === 0 || before.endsWith('\n') ? '' : '\n';
+    const suffix = after.length === 0 || after.startsWith('\n') ? '\n' : '\n';
+    const insertText = `${prefix}${PAGE_BREAK_MARKER}${suffix}`;
+    const nextValue = `${before}${insertText}${after}`;
+    const nextCursor = before.length + insertText.length;
+
+    setLyrics(nextValue);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
 
   const pictureMap = useMemo(() => {
     const map = new Map<string, PictureItem>();
@@ -102,7 +133,7 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
               {initialSong ? 'Edit Song' : 'Add New Song'}
             </h2>
             <p className="text-xs text-slate-500">
-              Slides automatically group around sentence endings to fit cleanly on screen.
+              Type <span className="font-mono font-semibold text-slate-700">{PAGE_BREAK_MARKER}</span> wherever you want a slide break, or let slides auto-split on sentence endings.
             </p>
           </div>
           <button
@@ -144,21 +175,39 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
               </label>
             </div>
 
-            <label className="block text-sm font-medium text-slate-800">
-              Lyrics
-              <span className="ml-2 text-xs font-normal text-slate-500">
-                Separate verses with blank lines; end sentences with periods, exclamation marks, or question marks.
-              </span>
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="song-lyrics-textarea" className="text-sm font-medium text-slate-800">
+                  Lyrics
+                </label>
+                <button
+                  type="button"
+                  onClick={handleInsertPageBreak}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-[#0284C7] hover:bg-sky-50 hover:text-[#0369A1] whitespace-nowrap shrink-0"
+                >
+                  <span className="font-mono font-semibold text-[#0284C7]" aria-hidden="true">
+                    {PAGE_BREAK_MARKER}
+                  </span>
+                  Insert Page Break
+                </button>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                {usingManualBreaks
+                  ? `Manual breaks active — slides break only at ${PAGE_BREAK_MARKER} unless a section is too long to fit.`
+                  : `Separate verses with blank lines, or add ${PAGE_BREAK_MARKER} anywhere to control exact slide breaks.`}
+              </p>
               <textarea
+                id="song-lyrics-textarea"
+                ref={lyricsRef}
                 value={lyrics}
                 onChange={(e) => setLyrics(e.target.value)}
                 rows={8}
                 maxLength={20000}
-                placeholder="Paste or type your song lyrics here..."
+                placeholder={`Paste or type your song lyrics here...\nUse ${PAGE_BREAK_MARKER} to force a new slide.`}
                 className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 focus:border-[#0284C7] focus:outline-none"
                 required
               />
-            </label>
+            </div>
 
             <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
               <div>
@@ -179,8 +228,14 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
                   className="mt-2 w-full accent-[#0284C7]"
                 />
                 <div className="mt-1 flex justify-between text-[11px] text-slate-500">
-                  <span>Larger text</span>
-                  <span>Fewer slides</span>
+                  {usingManualBreaks ? (
+                    <span>Overflow fallback only (when a {PAGE_BREAK_MARKER} slide is too long)</span>
+                  ) : (
+                    <>
+                      <span>Larger text</span>
+                      <span>Fewer slides</span>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -283,11 +338,11 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
           </div>
 
           <div className="flex flex-col bg-slate-50 p-6 lg:col-span-5">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-900">
-                Auto-Generated Slide Preview
+                {usingManualBreaks ? 'Manual Slide Preview' : 'Auto-Generated Slide Preview'}
               </h3>
-              <span className="font-mono text-xs text-slate-500 tabular-nums">
+              <span className="font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
                 {previewSlides.length} {previewSlides.length === 1 ? 'slide' : 'slides'}
               </span>
             </div>

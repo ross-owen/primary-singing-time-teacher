@@ -114,16 +114,24 @@ function tokenizeSlideText(text: string): { lines: LyricLine[]; wordCount: numbe
   return { lines, wordCount: wordCounter };
 }
 
-export function splitLyricsIntoSlides(lyrics: string, targetWordsPerSlide = 22): LyricSlide[] {
-  const normalized = lyrics.replace(/\r\n/g, '\n').trim();
-  if (!normalized) return [];
+export const PAGE_BREAK_MARKER = '¶';
 
-  const maxWords = Math.max(8, Math.min(60, Math.round(targetWordsPerSlide)));
+// Generous safety cap used only when manual ¶ breaks are present so a slide
+// only auto-splits if it genuinely has too much text to fit cleanly on screen.
+const MANUAL_OVERFLOW_MAX_WORDS = 56;
+const MANUAL_OVERFLOW_MAX_LINES = 8;
+
+export function hasManualPageBreaks(lyrics: string): boolean {
+  return lyrics.includes(PAGE_BREAK_MARKER);
+}
+
+function autoSplitBlock(
+  text: string,
+  maxWords: number,
+  maxLinesPerSlide: number,
+): string[] {
   const softMaxWords = Math.round(maxWords * 1.25);
-  const maxLinesPerSlide = 5;
-
-  // 1. Split into stanzas separated by blank lines
-  const stanzas = normalized.split(/\n\s*\n+/);
+  const stanzas = text.split(/\n\s*\n+/);
   const slideTextBlocks: string[] = [];
 
   for (const stanza of stanzas) {
@@ -133,7 +141,7 @@ export function splitLyricsIntoSlides(lyrics: string, targetWordsPerSlide = 22):
       .filter((l) => l.length > 0);
     if (rawLines.length === 0) continue;
 
-    // 2. Group lines into sentence units so slides end at sentence structures
+    // Group lines into sentence units so slides end at sentence structures
     const sentenceUnits: string[][] = [];
     let currentUnit: string[] = [];
 
@@ -148,7 +156,7 @@ export function splitLyricsIntoSlides(lyrics: string, targetWordsPerSlide = 22):
       sentenceUnits.push(currentUnit);
     }
 
-    // 3. Pack complete sentence units onto slides within target word/line budget
+    // Pack complete sentence units onto slides within word/line budget
     let currentSlideLines: string[] = [];
     let currentSlideWords = 0;
 
@@ -185,6 +193,57 @@ export function splitLyricsIntoSlides(lyrics: string, targetWordsPerSlide = 22):
     if (currentSlideLines.length > 0) {
       slideTextBlocks.push(currentSlideLines.join('\n'));
     }
+  }
+
+  return slideTextBlocks;
+}
+
+function normalizeManualSection(raw: string): string {
+  return raw
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function splitLyricsIntoSlides(lyrics: string, targetWordsPerSlide = 22): LyricSlide[] {
+  const normalized = lyrics.replace(/\r\n/g, '\n').trim();
+  if (!normalized) return [];
+
+  const maxWords = Math.max(8, Math.min(60, Math.round(targetWordsPerSlide)));
+  const slideTextBlocks: string[] = [];
+
+  if (hasManualPageBreaks(normalized)) {
+    const sections = normalized.split(PAGE_BREAK_MARKER);
+    const overflowWordTarget = Math.max(maxWords, Math.floor(MANUAL_OVERFLOW_MAX_WORDS * 0.75));
+
+    for (const rawSection of sections) {
+      const section = normalizeManualSection(rawSection);
+      if (!section) continue;
+
+      const sectionWords = countWords(section);
+      const nonEmptyLines = section
+        .split('\n')
+        .filter((line) => line.trim().length > 0).length;
+
+      if (
+        sectionWords <= MANUAL_OVERFLOW_MAX_WORDS &&
+        nonEmptyLines <= MANUAL_OVERFLOW_MAX_LINES
+      ) {
+        slideTextBlocks.push(section);
+      } else {
+        // Only break inside a manual ¶ section if it exceeds the slide overflow limit
+        const overflowSlides = autoSplitBlock(
+          section,
+          overflowWordTarget,
+          MANUAL_OVERFLOW_MAX_LINES,
+        );
+        slideTextBlocks.push(...overflowSlides);
+      }
+    }
+  } else {
+    slideTextBlocks.push(...autoSplitBlock(normalized, maxWords, 5));
   }
 
   return slideTextBlocks.map((block, index) => {

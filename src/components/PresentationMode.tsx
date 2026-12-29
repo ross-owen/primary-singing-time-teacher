@@ -136,10 +136,19 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
-      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+      if (
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'PageDown' ||
+        e.key === ' '
+      ) {
         e.preventDefault();
         goToNext();
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      } else if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'PageUp'
+      ) {
         e.preventDefault();
         goToPrev();
       }
@@ -200,14 +209,17 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   const lyricSizeClass = useMemo(() => {
     if (!currentSlide) return 'text-4xl';
     const wc = currentSlide.wordCount;
-    const lc = currentSlide.lines.length;
+    const lc = currentSlide.lines.filter((l) => l.tokens.length > 0).length;
     if (wc <= 14 && lc <= 3) {
       return 'text-[clamp(2rem,3.6vw,3.5rem)] leading-[1.48]';
     }
     if (wc <= 24 && lc <= 4) {
       return 'text-[clamp(1.75rem,3vw,2.9rem)] leading-[1.52]';
     }
-    return 'text-[clamp(1.45rem,2.4vw,2.35rem)] leading-[1.55]';
+    if (wc <= 38 && lc <= 6) {
+      return 'text-[clamp(1.45rem,2.4vw,2.35rem)] leading-[1.5]';
+    }
+    return 'text-[clamp(1.2rem,2vw,1.9rem)] leading-[1.42]';
   }, [currentSlide]);
 
   return (
@@ -443,28 +455,33 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
               }`}
             >
               <div className={`font-display font-semibold tracking-tight ${lyricSizeClass}`}>
-                {currentSlide.lines.map((line, lineIdx) => (
-                  <p key={lineIdx} className="mb-3 last:mb-0">
-                    {line.tokens.map((token, tokenIdx) => {
-                      if (!token.isWord) {
-                        return <span key={tokenIdx}>{token.text}</span>;
-                      }
-                      const isHidden = hiddenSetForCurrentSlide.has(token.wordIndex);
-                      return (
-                        <span
-                          key={tokenIdx}
-                          aria-hidden={isHidden ? 'true' : undefined}
-                          style={{
-                            color: isHidden ? SLIDE_BG : '#0F172A',
-                          }}
-                          className="transition-colors duration-200"
-                        >
-                          {token.text}
-                        </span>
-                      );
-                    })}
-                  </p>
-                ))}
+                {currentSlide.lines.map((line, lineIdx) => {
+                  if (line.tokens.length === 0) {
+                    return <div key={lineIdx} className="h-4" aria-hidden="true" />;
+                  }
+                  return (
+                    <p key={lineIdx} className="mb-3 last:mb-0">
+                      {line.tokens.map((token, tokenIdx) => {
+                        if (!token.isWord) {
+                          return <span key={tokenIdx}>{token.text}</span>;
+                        }
+                        const isHidden = hiddenSetForCurrentSlide.has(token.wordIndex);
+                        return (
+                          <span
+                            key={tokenIdx}
+                            aria-hidden={isHidden ? 'true' : undefined}
+                            style={{
+                              color: isHidden ? SLIDE_BG : '#0F172A',
+                            }}
+                            className="transition-colors duration-200"
+                          >
+                            {token.text}
+                          </span>
+                        );
+                      })}
+                    </p>
+                  );
+                })}
               </div>
             </div>
 
