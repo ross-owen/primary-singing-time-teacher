@@ -219,6 +219,11 @@ async function startServer() {
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       const subtitle = typeof body.subtitle === 'string' ? body.subtitle.trim() : '';
       const lyrics = typeof body.lyrics === 'string' ? body.lyrics.trim() : '';
+      if (body.chorus !== undefined && typeof body.chorus !== 'string') {
+        res.status(400).json({ error: 'Chorus must be text.' });
+        return;
+      }
+      const chorus = typeof body.chorus === 'string' ? body.chorus.trim() : '';
       const imagePosition = isValidPosition(body.imagePosition) ? body.imagePosition : 'right';
       const wordsPerSlide =
         typeof body.wordsPerSlide === 'number' && Number.isFinite(body.wordsPerSlide)
@@ -242,11 +247,16 @@ async function startServer() {
         res.status(400).json({ error: 'Lyrics must be between 1 and 20,000 characters.' });
         return;
       }
+      if (chorus.length > 10000) {
+        res.status(400).json({ error: 'Chorus must be 10,000 characters or fewer.' });
+        return;
+      }
 
       const song = await storage.createSong({
         title,
         subtitle,
         lyrics,
+        chorus,
         imagePosition,
         pictureIds,
         wordsPerSlide,
@@ -289,6 +299,13 @@ async function startServer() {
           return;
         }
         update.lyrics = body.lyrics.trim();
+      }
+      if (body.chorus !== undefined) {
+        if (typeof body.chorus !== 'string' || body.chorus.trim().length > 10000) {
+          res.status(400).json({ error: 'Chorus must be 10,000 characters or fewer.' });
+          return;
+        }
+        update.chorus = body.chorus.trim();
       }
       if (body.imagePosition !== undefined) {
         if (!isValidPosition(body.imagePosition)) {

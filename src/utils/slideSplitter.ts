@@ -10,12 +10,19 @@ export interface LyricLine {
 
 export interface LyricSlide {
   index: number;
+  key: string;
   text: string;
   lines: LyricLine[];
   wordCount: number;
+  isChorus?: boolean;
 }
 
-export type HiddenWordsMap = Record<number, number[]>;
+export interface SlideSplitOptions {
+  chorus?: string;
+  showChorus?: boolean;
+}
+
+export type HiddenWordsMap = Record<string, number[]>;
 
 const SENTENCE_END_RE = /[.!?]["'”’)\]]*\s*$/;
 const CLAUSE_END_RE = /[;,:—–-]["'”’)\]]*\s*$/;
@@ -207,11 +214,10 @@ function normalizeManualSection(raw: string): string {
     .trim();
 }
 
-export function splitLyricsIntoSlides(lyrics: string, targetWordsPerSlide = 22): LyricSlide[] {
-  const normalized = lyrics.replace(/\r\n/g, '\n').trim();
+function splitTextIntoSlideBlocks(text: string, maxWords: number): string[] {
+  const normalized = text.replace(/\r\n/g, '\n').trim();
   if (!normalized) return [];
 
-  const maxWords = Math.max(8, Math.min(60, Math.round(targetWordsPerSlide)));
   const slideTextBlocks: string[] = [];
 
   if (hasManualPageBreaks(normalized)) {
@@ -246,13 +252,78 @@ export function splitLyricsIntoSlides(lyrics: string, targetWordsPerSlide = 22):
     slideTextBlocks.push(...autoSplitBlock(normalized, maxWords, 5));
   }
 
-  return slideTextBlocks.map((block, index) => {
-    const { lines, wordCount } = tokenizeSlideText(block);
+  return slideTextBlocks;
+}
+
+function splitLyricsIntoVerseBlocks(normalizedLyrics: string): string[] {
+  const stanzaBlocks = normalizedLyrics
+    .split(/\n\s*\n+/)
+    .map((block) => block.trim())
+    .filter((block) => block.replaceAll(PAGE_BREAK_MARKER, '').trim().length > 0);
+
+  if (stanzaBlocks.length > 1) {
+    return stanzaBlocks;
+  }
+
+  if (hasManualPageBreaks(normalizedLyrics)) {
+    const manualBlocks = normalizedLyrics
+      .split(PAGE_BREAK_MARKER)
+      .map((block) => normalizeManualSection(block))
+      .filter((block) => block.length > 0);
+    if (manualBlocks.length > 0) {
+      return manualBlocks;
+    }
+  }
+
+  return stanzaBlocks;
+}
+
+export function splitLyricsIntoSlides(
+  lyrics: string,
+  targetWordsPerSlide = 22,
+  options?: SlideSplitOptions,
+): LyricSlide[] {
+  const normalizedLyrics = lyrics.replace(/\r\n/g, '\n').trim();
+  if (!normalizedLyrics) return [];
+
+  const maxWords = Math.max(8, Math.min(60, Math.round(targetWordsPerSlide)));
+  const normalizedChorus = (options?.chorus ?? '').replace(/\r\n/g, '\n').trim();
+  const showChorus = options?.showChorus !== false;
+
+  const rawSlides: Array<{ key: string; text: string; isChorus: boolean }> = [];
+
+  if (!normalizedChorus) {
+    const blocks = splitTextIntoSlideBlocks(normalizedLyrics, maxWords);
+    blocks.forEach((text, i) => {
+      rawSlides.push({ key: `v-0-${i}`, text, isChorus: false });
+    });
+  } else {
+    const verseBlocks = splitLyricsIntoVerseBlocks(normalizedLyrics);
+    const chorusBlocks = showChorus ? splitTextIntoSlideBlocks(normalizedChorus, maxWords) : [];
+
+    verseBlocks.forEach((verseText, vIdx) => {
+      const verseSlides = splitTextIntoSlideBlocks(verseText, maxWords);
+      verseSlides.forEach((text, sIdx) => {
+        rawSlides.push({ key: `v-${vIdx}-${sIdx}`, text, isChorus: false });
+      });
+
+      if (showChorus && chorusBlocks.length > 0) {
+        chorusBlocks.forEach((text, cIdx) => {
+          rawSlides.push({ key: `c-${vIdx}-${cIdx}`, text, isChorus: true });
+        });
+      }
+    });
+  }
+
+  return rawSlides.map((entry, index) => {
+    const { lines, wordCount } = tokenizeSlideText(entry.text);
     return {
       index,
-      text: block,
+      key: entry.key,
+      text: entry.text,
       lines,
       wordCount,
+      isChorus: entry.isChorus,
     };
   });
 }
@@ -263,10 +334,10 @@ export function hideMoreWordsOnSlides(
   additionalPerSlide: number,
 ): HiddenWordsMap {
   const count = Math.max(0, Math.round(additionalPerSlide));
-  const next: HiddenWordsMap = {};
+  const next: HiddenWordsMap = { ...currentHidden };
 
   for (const slide of slides) {
-    const existingSet = new Set<number>(currentHidden[slide.index] ?? []);
+    const existingSet = new Set<number>(currentHidden[slide.key] ?? []);
     if (count > 0) {
       const available: number[] = [];
       for (let i = 0; i < slide.wordCount; i++) {
@@ -286,7 +357,7 @@ export function hideMoreWordsOnSlides(
         existingSet.add(available[i]);
       }
     }
-    next[slide.index] = Array.from(existingSet).sort((a, b) => a - b);
+    next[slide.key] = Array.from(existingSet).sort((a, b) => a - b);
   }
 
   return next;
@@ -295,7 +366,7 @@ export function hideMoreWordsOnSlides(
 export function hideAllWordsOnSlides(slides: LyricSlide[]): HiddenWordsMap {
   const next: HiddenWordsMap = {};
   for (const slide of slides) {
-    next[slide.index] = Array.from({ length: slide.wordCount }, (_, i) => i);
+    next[slide.key] = Array.from({ length: slide.wordCount }, (_, i) => i);
   }
   return next;
 }
@@ -308,7 +379,7 @@ export function getHiddenStats(
   let hiddenWords = 0;
   for (const slide of slides) {
     totalWords += slide.wordCount;
-    const set = new Set(hiddenMap[slide.index] ?? []);
+    const set = new Set(hiddenMap[slide.key] ?? []);
     hiddenWords += Math.min(slide.wordCount, set.size);
   }
   const remainingWords = Math.max(0, totalWords - hiddenWords);

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS songs (
   title TEXT NOT NULL,
   subtitle TEXT NOT NULL DEFAULT '',
   lyrics TEXT NOT NULL,
+  chorus TEXT NOT NULL DEFAULT '',
   image_position TEXT NOT NULL DEFAULT 'right' CHECK (image_position IN ('left', 'right', 'alternate')),
   picture_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   words_per_slide INTEGER NOT NULL DEFAULT 22 CHECK (words_per_slide BETWEEN 8 AND 60),

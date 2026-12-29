@@ -12,6 +12,7 @@ export interface SeedSong {
   title: string;
   subtitle: string;
   lyrics: string;
+  chorus?: string;
   imagePosition: ImagePosition;
   pictureIds: string[];
   wordsPerSlide: number;
@@ -63,15 +64,14 @@ To shine for Him each day.
 In every way try to please Him,
 At home, at school, at play.
 
-A sunbeam, a sunbeam,
-Jesus wants me for a sunbeam.
-A sunbeam, a sunbeam,
-I'll be a sunbeam for Him.
-
 Jesus wants me to be loving,
 And kind to all I see.
 Showing how pleasant and happy
 His little one can be.`,
+    chorus: `A sunbeam, a sunbeam,
+Jesus wants me for a sunbeam.
+A sunbeam, a sunbeam,
+I'll be a sunbeam for Him.`,
   },
   {
     id: 'song-little-light',

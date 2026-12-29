@@ -74,6 +74,7 @@ interface SongRow {
   title: string;
   subtitle: string;
   lyrics: string;
+  chorus?: string;
   image_position: string;
   picture_ids: unknown;
   words_per_slide: number;
@@ -96,6 +97,7 @@ function mapSongRow(row: SongRow): Song {
     title: row.title,
     subtitle: row.subtitle ?? '',
     lyrics: row.lyrics,
+    chorus: row.chorus ?? '',
     imagePosition: normalizeImagePosition(row.image_position),
     pictureIds: normalizePictureIds(row.picture_ids),
     wordsPerSlide: normalizeWordsPerSlide(row.words_per_slide),
@@ -150,6 +152,7 @@ export class PostgresStorage implements StorageAdapter {
         title TEXT NOT NULL,
         subtitle TEXT NOT NULL DEFAULT '',
         lyrics TEXT NOT NULL,
+        chorus TEXT NOT NULL DEFAULT '',
         image_position TEXT NOT NULL DEFAULT 'right' CHECK (image_position IN ('left', 'right', 'alternate')),
         picture_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
         words_per_slide INTEGER NOT NULL DEFAULT 22 CHECK (words_per_slide BETWEEN 8 AND 60),
@@ -158,6 +161,10 @@ export class PostgresStorage implements StorageAdapter {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
+
+    await this.pool.query(
+      `ALTER TABLE songs ADD COLUMN IF NOT EXISTS chorus TEXT NOT NULL DEFAULT '';`,
+    );
 
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS app_meta (
@@ -186,14 +193,15 @@ export class PostgresStorage implements StorageAdapter {
 
       for (const song of SEED_SONGS) {
         await this.pool.query(
-          `INSERT INTO songs (id, title, subtitle, lyrics, image_position, picture_ids, words_per_slide, archived)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, FALSE)
+          `INSERT INTO songs (id, title, subtitle, lyrics, chorus, image_position, picture_ids, words_per_slide, archived)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, FALSE)
            ON CONFLICT (id) DO NOTHING`,
           [
             song.id,
             song.title,
             song.subtitle,
             song.lyrics,
+            (song.chorus ?? '').trim(),
             song.imagePosition,
             JSON.stringify(song.pictureIds),
             song.wordsPerSlide,
@@ -235,14 +243,15 @@ export class PostgresStorage implements StorageAdapter {
   async createSong(input: CreateSongInput): Promise<Song> {
     const id = `song-${crypto.randomUUID()}`;
     const result = await this.pool.query<SongRow>(
-      `INSERT INTO songs (id, title, subtitle, lyrics, image_position, picture_ids, words_per_slide, archived)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, FALSE)
+      `INSERT INTO songs (id, title, subtitle, lyrics, chorus, image_position, picture_ids, words_per_slide, archived)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, FALSE)
        RETURNING *`,
       [
         id,
         input.title.trim(),
         (input.subtitle ?? '').trim(),
         input.lyrics.trim(),
+        (input.chorus ?? '').trim(),
         normalizeImagePosition(input.imagePosition),
         JSON.stringify(normalizePictureIds(input.pictureIds)),
         normalizeWordsPerSlide(input.wordsPerSlide),
@@ -258,6 +267,7 @@ export class PostgresStorage implements StorageAdapter {
     const nextTitle = input.title !== undefined ? input.title.trim() : existing.title;
     const nextSubtitle = input.subtitle !== undefined ? input.subtitle.trim() : existing.subtitle;
     const nextLyrics = input.lyrics !== undefined ? input.lyrics.trim() : existing.lyrics;
+    const nextChorus = input.chorus !== undefined ? input.chorus.trim() : existing.chorus;
     const nextPos =
       input.imagePosition !== undefined
         ? normalizeImagePosition(input.imagePosition)
@@ -277,10 +287,11 @@ export class PostgresStorage implements StorageAdapter {
        SET title = $2,
            subtitle = $3,
            lyrics = $4,
-           image_position = $5,
-           picture_ids = $6::jsonb,
-           words_per_slide = $7,
-           archived = $8,
+           chorus = $5,
+           image_position = $6,
+           picture_ids = $7::jsonb,
+           words_per_slide = $8,
+           archived = $9,
            updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
@@ -289,6 +300,7 @@ export class PostgresStorage implements StorageAdapter {
         nextTitle,
         nextSubtitle,
         nextLyrics,
+        nextChorus,
         nextPos,
         JSON.stringify(nextPics),
         nextWords,
@@ -427,6 +439,7 @@ export class LocalFileStorage implements StorageAdapter {
 
       const seededSongs: Song[] = SEED_SONGS.map((s) => ({
         ...s,
+        chorus: (s.chorus ?? '').trim(),
         archived: false,
         createdAt: now,
         updatedAt: now,
@@ -442,17 +455,20 @@ export class LocalFileStorage implements StorageAdapter {
 
   async listSongs(filter: 'active' | 'archived' | 'all' = 'active'): Promise<Song[]> {
     const db = await this.readDb();
-    const filtered = db.songs.filter((s) => {
-      if (filter === 'active') return !s.archived;
-      if (filter === 'archived') return s.archived;
-      return true;
-    });
+    const filtered = db.songs
+      .map((s) => ({ ...s, chorus: s.chorus ?? '' }))
+      .filter((s) => {
+        if (filter === 'active') return !s.archived;
+        if (filter === 'archived') return s.archived;
+        return true;
+      });
     return filtered.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   async getSong(id: string): Promise<Song | null> {
     const db = await this.readDb();
-    return db.songs.find((s) => s.id === id) ?? null;
+    const found = db.songs.find((s) => s.id === id);
+    return found ? { ...found, chorus: found.chorus ?? '' } : null;
   }
 
   async createSong(input: CreateSongInput): Promise<Song> {
@@ -464,6 +480,7 @@ export class LocalFileStorage implements StorageAdapter {
         title: input.title.trim(),
         subtitle: (input.subtitle ?? '').trim(),
         lyrics: input.lyrics.trim(),
+        chorus: (input.chorus ?? '').trim(),
         imagePosition: normalizeImagePosition(input.imagePosition),
         pictureIds: normalizePictureIds(input.pictureIds),
         wordsPerSlide: normalizeWordsPerSlide(input.wordsPerSlide),
@@ -488,6 +505,7 @@ export class LocalFileStorage implements StorageAdapter {
         title: input.title !== undefined ? input.title.trim() : existing.title,
         subtitle: input.subtitle !== undefined ? input.subtitle.trim() : existing.subtitle,
         lyrics: input.lyrics !== undefined ? input.lyrics.trim() : existing.lyrics,
+        chorus: input.chorus !== undefined ? input.chorus.trim() : (existing.chorus ?? ''),
         imagePosition:
           input.imagePosition !== undefined
             ? normalizeImagePosition(input.imagePosition)

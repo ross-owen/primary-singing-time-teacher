@@ -5,6 +5,7 @@ export interface Song {
   title: string;
   subtitle: string;
   lyrics: string;
+  chorus: string;
   imagePosition: ImagePosition;
   pictureIds: string[];
   wordsPerSlide: number;
@@ -17,6 +18,7 @@ export interface CreateSongInput {
   title: string;
   subtitle?: string;
   lyrics: string;
+  chorus?: string;
   imagePosition?: ImagePosition;
   pictureIds?: string[];
   wordsPerSlide?: number;
@@ -26,6 +28,7 @@ export interface UpdateSongInput {
   title?: string;
   subtitle?: string;
   lyrics?: string;
+  chorus?: string;
   imagePosition?: ImagePosition;
   pictureIds?: string[];
   wordsPerSlide?: number;

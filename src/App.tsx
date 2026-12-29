@@ -90,7 +90,8 @@ export default function App() {
       (s) =>
         s.title.toLowerCase().includes(q) ||
         s.subtitle.toLowerCase().includes(q) ||
-        s.lyrics.toLowerCase().includes(q),
+        s.lyrics.toLowerCase().includes(q) ||
+        (s.chorus ?? '').toLowerCase().includes(q),
     );
   }, [activeTab, activeSongs, archivedSongs, searchQuery]);
 
@@ -433,7 +434,11 @@ export default function App() {
             ) : (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {filteredSongs.map((song) => {
-                  const slides = splitLyricsIntoSlides(song.lyrics, song.wordsPerSlide);
+                  const hasChorus = Boolean(song.chorus && song.chorus.trim().length > 0);
+                  const slides = splitLyricsIntoSlides(song.lyrics, song.wordsPerSlide, {
+                    chorus: song.chorus,
+                    showChorus: true,
+                  });
                   const totalWords = slides.reduce((sum, s) => sum + s.wordCount, 0);
                   const songPictures = song.pictureIds
                     .map((id) => pictureMap.get(id))
@@ -464,6 +469,12 @@ export default function App() {
                             <span className="font-mono tabular-nums">{totalWords} words</span>
                             <span aria-hidden="true">·</span>
                             <span className="capitalize">Image {song.imagePosition}</span>
+                            {hasChorus && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>Repeating chorus</span>
+                              </>
+                            )}
                           </div>
 
                           <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-600">

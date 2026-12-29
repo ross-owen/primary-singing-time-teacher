@@ -1,14 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Eye,
   EyeOff,
+  ListMusic,
   Maximize2,
   Minimize2,
   Minus,
   Music,
   Plus,
   RotateCcw,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -41,9 +44,16 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   onSelectSong,
   onExit,
 }) => {
+  const hasChorus = Boolean(song.chorus && song.chorus.trim().length > 0);
+  const [showChorus, setShowChorus] = useState(true);
+
   const slides = useMemo(
-    () => splitLyricsIntoSlides(song.lyrics, song.wordsPerSlide),
-    [song.lyrics, song.wordsPerSlide],
+    () =>
+      splitLyricsIntoSlides(song.lyrics, song.wordsPerSlide, {
+        chorus: song.chorus,
+        showChorus,
+      }),
+    [song.lyrics, song.wordsPerSlide, song.chorus, showChorus],
   );
 
   const pictureMap = useMemo(() => {
@@ -70,11 +80,74 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     Boolean(typeof document !== 'undefined' && document.fullscreenElement),
   );
   const [showSongPicker, setShowSongPicker] = useState(false);
+  const [songPickerQuery, setSongPickerQuery] = useState('');
+  const [highlightedPickerIndex, setHighlightedPickerIndex] = useState(0);
+  const pickerItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  const pickerSongs = useMemo(() => {
+    const active = allSongs.filter((s) => !s.archived);
+    const q = songPickerQuery.trim().toLowerCase();
+    if (!q) return active;
+    return active.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.subtitle.toLowerCase().includes(q) ||
+        s.lyrics.toLowerCase().includes(q) ||
+        (s.chorus ?? '').toLowerCase().includes(q),
+    );
+  }, [allSongs, songPickerQuery]);
+
+  const openSongPicker = useCallback(() => {
+    const active = allSongs.filter((s) => !s.archived);
+    const currentIdx = active.findIndex((s) => s.id === song.id);
+    setSongPickerQuery('');
+    setHighlightedPickerIndex(currentIdx >= 0 ? currentIdx : 0);
+    setShowSongPicker(true);
+  }, [allSongs, song.id]);
+
+  const selectPickerSong = useCallback(
+    (candidate: Song) => {
+      onSelectSong(candidate);
+      setShowSongPicker(false);
+      setSongPickerQuery('');
+    },
+    [onSelectSong],
+  );
+
+  // Keep highlighted song index valid when search results change
+  useEffect(() => {
+    if (!showSongPicker) return;
+    setHighlightedPickerIndex((idx) => {
+      if (pickerSongs.length === 0) return 0;
+      return idx >= pickerSongs.length ? 0 : idx;
+    });
+  }, [pickerSongs.length, showSongPicker]);
+
+  // Keep highlighted song scrolled into view while navigating with keyboard/clicker
+  useEffect(() => {
+    if (!showSongPicker) return;
+    const el = pickerItemRefs.current[highlightedPickerIndex];
+    if (el) {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedPickerIndex, showSongPicker]);
+
+  // Clamp slide index if toggling chorus shrinks the slide deck
+  useEffect(() => {
+    setCurrentSlideIndex((idx) => {
+      if (slides.length === 0) return 0;
+      return idx >= slides.length ? slides.length - 1 : idx;
+    });
+  }, [slides.length]);
 
   // Reset state whenever a new song is selected
   useEffect(() => {
-    const nextSlides = splitLyricsIntoSlides(song.lyrics, song.wordsPerSlide);
+    const nextSlides = splitLyricsIntoSlides(song.lyrics, song.wordsPerSlide, {
+      chorus: song.chorus,
+      showChorus: true,
+    });
+    setShowChorus(true);
     setCurrentSlideIndex(0);
     setShowEndRoundPanel(false);
     setRoundNumber(initialWordsToHide > 0 ? 1 : 0);
@@ -84,7 +157,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         : {},
     );
     setShowSongPicker(false);
-  }, [song.id, song.lyrics, song.wordsPerSlide, initialWordsToHide]);
+    setSongPickerQuery('');
+  }, [song.id, song.lyrics, song.chorus, song.wordsPerSlide, initialWordsToHide]);
 
   // Listen to native fullscreen changes
   useEffect(() => {
@@ -168,7 +242,64 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   // Keyboard and clicker navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      const isTyping =
+        e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+
+      if (showSongPicker) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setShowSongPicker(false);
+          setSongPickerQuery('');
+          return;
+        }
+        if (
+          e.key === 'ArrowDown' ||
+          e.key === 'PageDown' ||
+          (e.key === 'ArrowRight' && !isTyping)
+        ) {
+          e.preventDefault();
+          if (pickerSongs.length > 0) {
+            setHighlightedPickerIndex((idx) => (idx + 1) % pickerSongs.length);
+          }
+          return;
+        }
+        if (
+          e.key === 'ArrowUp' ||
+          e.key === 'PageUp' ||
+          (e.key === 'ArrowLeft' && !isTyping)
+        ) {
+          e.preventDefault();
+          if (pickerSongs.length > 0) {
+            setHighlightedPickerIndex(
+              (idx) => (idx - 1 + pickerSongs.length) % pickerSongs.length,
+            );
+          }
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const chosen = pickerSongs[highlightedPickerIndex];
+          if (chosen) {
+            selectPickerSong(chosen);
+          }
+          return;
+        }
+        if (
+          !isTyping &&
+          (e.key === ' ' || e.key === 'b' || e.key === 'B' || e.key === '.')
+        ) {
+          if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+          e.preventDefault();
+          const chosen = pickerSongs[highlightedPickerIndex];
+          if (chosen) {
+            selectPickerSong(chosen);
+          }
+          return;
+        }
+        return;
+      }
+
+      if (isTyping) {
         return;
       }
       if (
@@ -194,7 +325,15 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goToNext, goToPrev, cycleHideStep]);
+  }, [
+    showSongPicker,
+    pickerSongs,
+    highlightedPickerIndex,
+    selectPickerSong,
+    goToNext,
+    goToPrev,
+    cycleHideStep,
+  ]);
 
   const handleHideAllRemaining = (restartFromFirstSlide: boolean) => {
     setHiddenMap(hideAllWordsOnSlides(slides));
@@ -214,7 +353,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
   const currentSlide = slides[currentSlideIndex];
   const hiddenSetForCurrentSlide = new Set<number>(
-    currentSlide ? (hiddenMap[currentSlide.index] ?? []) : [],
+    currentSlide ? (hiddenMap[currentSlide.key] ?? []) : [],
   );
 
   // Resolve side picture for current slide
@@ -276,41 +415,14 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
             Round {roundNumber} · {stats.hiddenWords}/{stats.totalWords} hidden
           </span>
 
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowSongPicker((v) => !v)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              New Song
-            </button>
-
-            {showSongPicker && (
-              <div className="absolute right-0 top-10 z-20 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
-                <p className="px-2.5 py-1.5 text-xs font-semibold text-slate-500">
-                  Switch to Another Song
-                </p>
-                <div className="max-h-64 space-y-1 overflow-y-auto">
-                  {allSongs
-                    .filter((s) => !s.archived)
-                    .map((candidate) => (
-                      <button
-                        key={candidate.id}
-                        type="button"
-                        onClick={() => onSelectSong(candidate)}
-                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-                          candidate.id === song.id
-                            ? 'bg-sky-50 font-semibold text-[#0369A1]'
-                            : 'text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span className="truncate">{candidate.title}</span>
-                      </button>
-                    ))}
-                </div>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={openSongPicker}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+          >
+            <ListMusic className="h-3.5 w-3.5" aria-hidden="true" />
+            Choose Song
+          </button>
 
           <button
             type="button"
@@ -431,6 +543,25 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
             )}
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              {hasChorus && (
+                <button
+                  type="button"
+                  onClick={() => setShowChorus((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  {showChorus ? (
+                    <>
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      Hide Chorus
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                      Show Chorus
+                    </>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -451,10 +582,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleExit}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                onClick={openSongPicker}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 whitespace-nowrap"
               >
-                Choose New Song
+                <ListMusic className="h-4 w-4" aria-hidden="true" />
+                Choose Song
               </button>
             </div>
 
@@ -558,7 +690,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
             <span className="px-2 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
               {showEndRoundPanel
                 ? `End · ${slides.length} / ${slides.length}`
-                : `Slide ${currentSlideIndex + 1} / ${slides.length}`}
+                : `Slide ${currentSlideIndex + 1} / ${slides.length}${currentSlide?.isChorus ? ' · Chorus' : ''}`}
             </span>
 
             <button
@@ -572,8 +704,28 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
             </button>
           </div>
 
-          {/* Progressive Word Hiding Controls */}
+          {/* Progressive Word Hiding & Chorus Controls */}
           <div className="flex flex-wrap items-center gap-2">
+            {hasChorus && (
+              <button
+                type="button"
+                onClick={() => setShowChorus((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                {showChorus ? (
+                  <>
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    Hide Chorus
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                    Show Chorus
+                  </>
+                )}
+              </button>
+            )}
+
             <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50">
               <button
                 type="button"
@@ -627,6 +779,142 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
           </div>
         </div>
       </footer>
+
+      {showSongPicker && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="choose-song-heading"
+          onClick={() => {
+            setShowSongPicker(false);
+            setSongPickerQuery('');
+          }}
+        >
+          <div
+            className="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 id="choose-song-heading" className="font-display text-xl font-semibold text-slate-900">
+                  Choose a Song
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Switch songs immediately without leaving presentation mode.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSongPicker(false);
+                  setSongPickerQuery('');
+                }}
+                aria-label="Close song picker"
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="border-b border-slate-100 px-5 py-3">
+              <label className="relative block">
+                <span className="sr-only">Search songs</span>
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={songPickerQuery}
+                  onChange={(e) => {
+                    setSongPickerQuery(e.target.value);
+                    setHighlightedPickerIndex(0);
+                  }}
+                  placeholder="Search by title or lyrics..."
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="flex-1 space-y-1.5 overflow-y-auto p-3" role="listbox" aria-label="Songs">
+              {pickerSongs.length === 0 ? (
+                <p className="py-10 text-center text-sm text-slate-500">
+                  {songPickerQuery.trim()
+                    ? 'No songs match your search.'
+                    : 'No active songs available.'}
+                </p>
+              ) : (
+                pickerSongs.map((candidate, idx) => {
+                  const candidateHasChorus = Boolean(candidate.chorus?.trim());
+                  const candidateSlides = splitLyricsIntoSlides(
+                    candidate.lyrics,
+                    candidate.wordsPerSlide,
+                    { chorus: candidate.chorus, showChorus: true },
+                  );
+                  const isCurrent = candidate.id === song.id;
+                  const isHighlighted = idx === highlightedPickerIndex;
+
+                  return (
+                    <button
+                      key={candidate.id}
+                      ref={(el) => {
+                        pickerItemRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      role="option"
+                      aria-selected={isHighlighted}
+                      onMouseEnter={() => setHighlightedPickerIndex(idx)}
+                      onClick={() => selectPickerSong(candidate)}
+                      className={`flex w-full items-center justify-between gap-4 rounded-xl border px-4 py-3 text-left transition-colors ${
+                        isHighlighted
+                          ? 'border-[#0284C7] bg-sky-50 ring-2 ring-[#0284C7]/20'
+                          : isCurrent
+                            ? 'border-sky-200 bg-sky-50/40 hover:bg-sky-50'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className={`truncate font-display text-base font-semibold ${
+                          isHighlighted || isCurrent ? 'text-[#0369A1]' : 'text-slate-900'
+                        }`}>
+                          {candidate.title}
+                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                          {candidate.subtitle && (
+                            <>
+                              <span className="truncate max-w-52">{candidate.subtitle}</span>
+                              <span aria-hidden="true">·</span>
+                            </>
+                          )}
+                          <span className="font-mono tabular-nums">
+                            {candidateSlides.length} {candidateSlides.length === 1 ? 'slide' : 'slides'}
+                          </span>
+                          {candidateHasChorus && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>Repeating chorus</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {isCurrent && (
+                        <span className="shrink-0 text-xs font-medium text-[#0369A1]">
+                          Current
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="border-t border-slate-100 bg-slate-50/80 px-5 py-2.5 text-center text-xs text-slate-500">
+              Arrow Up/Down (or clicker Forward/Back) to move · Enter, Space, or B to select · Esc to close
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

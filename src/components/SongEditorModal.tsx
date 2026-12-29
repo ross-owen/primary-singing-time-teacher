@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Eye, EyeOff, X } from 'lucide-react';
 import type { CreateSongInput, ImagePosition, PictureItem, Song } from '../types.ts';
 import {
   hasManualPageBreaks,
@@ -26,6 +26,9 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
   const [title, setTitle] = useState(initialSong?.title ?? '');
   const [subtitle, setSubtitle] = useState(initialSong?.subtitle ?? '');
   const [lyrics, setLyrics] = useState(initialSong?.lyrics ?? '');
+  const [hasChorus, setHasChorus] = useState<boolean>(Boolean(initialSong?.chorus?.trim()));
+  const [chorus, setChorus] = useState(initialSong?.chorus ?? '');
+  const [previewShowChorus, setPreviewShowChorus] = useState(true);
   const [imagePosition, setImagePosition] = useState<ImagePosition>(
     initialSong?.imagePosition ?? 'right',
   );
@@ -37,36 +40,56 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lyricsRef = useRef<HTMLTextAreaElement | null>(null);
+  const chorusRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const usingManualBreaks = useMemo(() => hasManualPageBreaks(lyrics), [lyrics]);
-
-  const previewSlides = useMemo(
-    () => splitLyricsIntoSlides(lyrics, wordsPerSlide),
-    [lyrics, wordsPerSlide],
+  const activeChorus = hasChorus ? chorus : '';
+  const usingManualBreaks = useMemo(
+    () => hasManualPageBreaks(lyrics) || hasManualPageBreaks(activeChorus),
+    [lyrics, activeChorus],
   );
 
-  const handleInsertPageBreak = () => {
-    const el = lyricsRef.current;
+  const previewSlides = useMemo(
+    () =>
+      splitLyricsIntoSlides(lyrics, wordsPerSlide, {
+        chorus: activeChorus,
+        showChorus: previewShowChorus,
+      }),
+    [lyrics, wordsPerSlide, activeChorus, previewShowChorus],
+  );
+
+  const insertMarkerIntoField = (
+    el: HTMLTextAreaElement | null,
+    currentValue: string,
+    setValue: React.Dispatch<React.SetStateAction<string>>,
+  ) => {
     if (!el) {
-      setLyrics((prev) => `${prev}${prev.endsWith('\n') || !prev ? '' : '\n'}${PAGE_BREAK_MARKER}\n`);
+      setValue((prev) => `${prev}${prev.endsWith('\n') || !prev ? '' : '\n'}${PAGE_BREAK_MARKER}\n`);
       return;
     }
 
-    const start = el.selectionStart ?? lyrics.length;
+    const start = el.selectionStart ?? currentValue.length;
     const end = el.selectionEnd ?? start;
-    const before = lyrics.slice(0, start);
-    const after = lyrics.slice(end);
+    const before = currentValue.slice(0, start);
+    const after = currentValue.slice(end);
     const prefix = before.length === 0 || before.endsWith('\n') ? '' : '\n';
-    const suffix = after.length === 0 || after.startsWith('\n') ? '\n' : '\n';
+    const suffix = '\n';
     const insertText = `${prefix}${PAGE_BREAK_MARKER}${suffix}`;
     const nextValue = `${before}${insertText}${after}`;
     const nextCursor = before.length + insertText.length;
 
-    setLyrics(nextValue);
+    setValue(nextValue);
     requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(nextCursor, nextCursor);
     });
+  };
+
+  const handleInsertPageBreak = () => {
+    insertMarkerIntoField(lyricsRef.current, lyrics, setLyrics);
+  };
+
+  const handleInsertChorusPageBreak = () => {
+    insertMarkerIntoField(chorusRef.current, chorus, setChorus);
   };
 
   const pictureMap = useMemo(() => {
@@ -107,6 +130,7 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
         title: title.trim(),
         subtitle: subtitle.trim(),
         lyrics: lyrics.trim(),
+        chorus: hasChorus ? chorus.trim() : '',
         imagePosition,
         pictureIds,
         wordsPerSlide,
@@ -207,6 +231,60 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
                 className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 focus:border-[#0284C7] focus:outline-none"
                 required
               />
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={hasChorus}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setHasChorus(next);
+                      if (next) setPreviewShowChorus(true);
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 accent-[#0284C7]"
+                  />
+                  Include repeating chorus
+                </label>
+                {hasChorus && (
+                  <button
+                    type="button"
+                    onClick={handleInsertChorusPageBreak}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-[#0284C7] hover:bg-sky-50 hover:text-[#0369A1] whitespace-nowrap shrink-0"
+                  >
+                    <span className="font-mono font-semibold text-[#0284C7]" aria-hidden="true">
+                      {PAGE_BREAK_MARKER}
+                    </span>
+                    Insert Page Break
+                  </button>
+                )}
+              </div>
+
+              {hasChorus ? (
+                <div className="mt-2">
+                  <p className="text-xs text-slate-500">
+                    Repeats automatically after each verse (separated by blank lines or{' '}
+                    <span className="font-mono font-semibold text-slate-700">{PAGE_BREAK_MARKER}</span>).
+                    You can hide or show the chorus anytime while presenting.
+                  </p>
+                  <textarea
+                    id="song-chorus-textarea"
+                    ref={chorusRef}
+                    value={chorus}
+                    onChange={(e) => setChorus(e.target.value)}
+                    rows={4}
+                    maxLength={10000}
+                    placeholder="Type or paste the repeating chorus lyrics here..."
+                    className="mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <p className="mt-1 pl-6.5 text-xs text-slate-500">
+                  Turn on for songs with a chorus repeated after every verse.
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
@@ -338,13 +416,34 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
           </div>
 
           <div className="flex flex-col bg-slate-50 p-6 lg:col-span-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">
-                {usingManualBreaks ? 'Manual Slide Preview' : 'Auto-Generated Slide Preview'}
-              </h3>
-              <span className="font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
-                {previewSlides.length} {previewSlides.length === 1 ? 'slide' : 'slides'}
-              </span>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {usingManualBreaks ? 'Manual Slide Preview' : 'Auto-Generated Slide Preview'}
+                </h3>
+                <span className="font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                  · {previewSlides.length} {previewSlides.length === 1 ? 'slide' : 'slides'}
+                </span>
+              </div>
+              {hasChorus && chorus.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewShowChorus((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+                >
+                  {previewShowChorus ? (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      Hide Chorus
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      Show Chorus
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
             <div className="flex-1 space-y-3 overflow-y-auto pr-1">
@@ -368,12 +467,17 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
 
                   return (
                     <div
-                      key={slide.index}
-                      className="rounded-xl border border-slate-200 bg-white p-4"
+                      key={slide.key}
+                      className={`rounded-xl border p-4 ${
+                        slide.isChorus
+                          ? 'border-sky-200 bg-sky-50/40'
+                          : 'border-slate-200 bg-white'
+                      }`}
                     >
                       <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
                         <span className="font-mono font-medium text-slate-700 tabular-nums">
                           Slide {idx + 1}
+                          {slide.isChorus ? ' · Chorus' : ''}
                         </span>
                         <span className="tabular-nums">
                           {slide.wordCount} words
