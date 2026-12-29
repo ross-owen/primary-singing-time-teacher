@@ -31,6 +31,7 @@ interface PresentationModeProps {
 }
 
 const SLIDE_BG = '#F8FAFC';
+const HIDE_STEP_PRESETS = [1, 2, 3, 5, 8];
 
 export const PresentationMode: React.FC<PresentationModeProps> = ({
   song,
@@ -111,14 +112,41 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
   const stats = useMemo(() => getHiddenStats(slides, hiddenMap), [slides, hiddenMap]);
 
+  const handleHideMoreWords = useCallback(
+    (amount: number, restartFromFirstSlide: boolean) => {
+      setHiddenMap((prev) => hideMoreWordsOnSlides(slides, prev, amount));
+      setRoundNumber((r) => r + 1);
+      setShowEndRoundPanel(false);
+      if (restartFromFirstSlide) {
+        setCurrentSlideIndex(0);
+      }
+    },
+    [slides],
+  );
+
   const goToNext = useCallback(() => {
-    if (showEndRoundPanel) return;
+    if (showEndRoundPanel) {
+      if (stats.allHidden) {
+        setShowEndRoundPanel(false);
+        setCurrentSlideIndex(0);
+      } else {
+        handleHideMoreWords(wordsToHideStep, true);
+      }
+      return;
+    }
     if (currentSlideIndex < slides.length - 1) {
       setCurrentSlideIndex((idx) => idx + 1);
     } else {
       setShowEndRoundPanel(true);
     }
-  }, [currentSlideIndex, slides.length, showEndRoundPanel]);
+  }, [
+    showEndRoundPanel,
+    stats.allHidden,
+    handleHideMoreWords,
+    wordsToHideStep,
+    currentSlideIndex,
+    slides.length,
+  ]);
 
   const goToPrev = useCallback(() => {
     if (showEndRoundPanel) {
@@ -130,7 +158,14 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     }
   }, [currentSlideIndex, showEndRoundPanel]);
 
-  // Keyboard navigation
+  const cycleHideStep = useCallback(() => {
+    setWordsToHideStep((current) => {
+      const next = HIDE_STEP_PRESETS.find((n) => n > current);
+      return next ?? HIDE_STEP_PRESETS[0];
+    });
+  }, []);
+
+  // Keyboard and clicker navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -151,20 +186,15 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       ) {
         e.preventDefault();
         goToPrev();
+      } else if (e.key === 'b' || e.key === 'B' || e.key === '.') {
+        if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
+        cycleHideStep();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goToNext, goToPrev]);
-
-  const handleHideMoreWords = (amount: number, restartFromFirstSlide: boolean) => {
-    setHiddenMap((prev) => hideMoreWordsOnSlides(slides, prev, amount));
-    setRoundNumber((r) => r + 1);
-    setShowEndRoundPanel(false);
-    if (restartFromFirstSlide) {
-      setCurrentSlideIndex(0);
-    }
-  };
+  }, [goToNext, goToPrev, cycleHideStep]);
 
   const handleHideAllRemaining = (restartFromFirstSlide: boolean) => {
     setHiddenMap(hideAllWordsOnSlides(slides));
@@ -333,7 +363,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 </p>
 
                 <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                  {[1, 2, 3, 5, 8].map((n) => (
+                  {HIDE_STEP_PRESETS.map((n) => (
                     <button
                       key={n}
                       type="button"
@@ -427,6 +457,12 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 Choose New Song
               </button>
             </div>
+
+            <p className="mt-4 text-center text-xs text-slate-500">
+              {stats.allHidden
+                ? 'Clicker: Forward replays from Slide 1 · Back returns to the last slide'
+                : `Clicker: Forward hides +${wordsToHideStep} words/slide & restarts · Black Screen cycles count · Back returns`}
+            </p>
           </div>
         ) : !currentSlide ? (
           <p className="text-base text-slate-500">This song does not have any lyrics yet.</p>
