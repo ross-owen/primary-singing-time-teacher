@@ -244,6 +244,13 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       const isTyping =
         e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      const isBlackScreenKey =
+        e.key === 'b' ||
+        e.key === 'B' ||
+        e.key === '.' ||
+        e.code === 'KeyB' ||
+        e.code === 'Period' ||
+        e.code === 'NumpadDecimal';
 
       if (showSongPicker) {
         if (e.key === 'Escape') {
@@ -284,10 +291,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
           }
           return;
         }
-        if (
-          !isTyping &&
-          (e.key === ' ' || e.key === 'b' || e.key === 'B' || e.key === '.')
-        ) {
+        if (!isTyping && (e.key === ' ' || isBlackScreenKey)) {
           if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
           e.preventDefault();
           const chosen = pickerSongs[highlightedPickerIndex];
@@ -317,7 +321,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       ) {
         e.preventDefault();
         goToPrev();
-      } else if (e.key === 'b' || e.key === 'B' || e.key === '.') {
+      } else if (isBlackScreenKey) {
         if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
         e.preventDefault();
         cycleHideStep();
