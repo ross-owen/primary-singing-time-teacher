@@ -84,6 +84,16 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   const [highlightedPickerIndex, setHighlightedPickerIndex] = useState(0);
   const pickerItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [hideStepNotice, setHideStepNotice] = useState<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const pickerSongs = useMemo(() => {
     const active = allSongs.filter((s) => !s.archived);
@@ -233,11 +243,16 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   }, [currentSlideIndex, showEndRoundPanel]);
 
   const cycleHideStep = useCallback(() => {
-    setWordsToHideStep((current) => {
-      const next = HIDE_STEP_PRESETS.find((n) => n > current);
-      return next ?? HIDE_STEP_PRESETS[0];
-    });
-  }, []);
+    const next = HIDE_STEP_PRESETS.find((n) => n > wordsToHideStep) ?? HIDE_STEP_PRESETS[0];
+    setWordsToHideStep(next);
+    setHideStepNotice(next);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setHideStepNotice(null);
+    }, 1800);
+  }, [wordsToHideStep]);
 
   // Keyboard and clicker navigation
   useEffect(() => {
@@ -251,6 +266,20 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         e.code === 'KeyB' ||
         e.code === 'Period' ||
         e.code === 'NumpadDecimal';
+
+      // Clicker long-press Back often sends F5 / Shift+F5 (PowerPoint "Start Slideshow"),
+      // which would otherwise reload the page and kick the user back to the main library.
+      if ((e.key === 'F5' || e.code === 'F5') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (!e.repeat) {
+          if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          } else {
+            document.exitFullscreen().catch(() => {});
+          }
+        }
+        return;
+      }
 
       if (showSongPicker) {
         if (e.key === 'Escape') {
@@ -327,8 +356,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         cycleHideStep();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
     showSongPicker,
     pickerSongs,
@@ -672,6 +701,17 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {hideStepNotice !== null && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-xl bg-slate-900/92 px-5 py-2.5 text-sm font-medium text-white shadow-lg"
+          >
+            Next round: hide <span className="font-mono font-semibold tabular-nums">+{hideStepNotice}</span>{' '}
+            {hideStepNotice === 1 ? 'word' : 'words'}/slide
           </div>
         )}
       </main>
