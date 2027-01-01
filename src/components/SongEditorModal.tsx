@@ -3,6 +3,7 @@ import { Check, Eye, EyeOff, X } from 'lucide-react';
 import type { CreateSongInput, ImagePosition, PictureItem, Song } from '../types.ts';
 import {
   CHORUS_MARKER,
+  getPictureIdForSlide,
   hasChorusMarkers,
   hasManualPageBreaks,
   PAGE_BREAK_MARKER,
@@ -388,7 +389,9 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
                     Slide Pictures ({pictureIds.length} selected)
                   </span>
                   <p className="text-xs text-slate-500">
-                    Selected pictures cycle across the slides in order.
+                    {hasChorus && chorus.trim().length > 0 && pictureIds.length > 1
+                      ? 'The last selected picture is used for every chorus slide; the others cycle across verses.'
+                      : 'Selected pictures cycle across the slides in order.'}
                   </p>
                 </div>
                 <button
@@ -435,6 +438,12 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
                         <div className="flex items-center justify-between gap-2 bg-white px-2.5 py-2">
                           <span className="truncate text-xs font-medium text-slate-800">
                             {pic.title}
+                            {selected &&
+                              hasChorus &&
+                              chorus.trim().length > 0 &&
+                              orderIdx === pictureIds.length - 1 && (
+                                <span className="font-normal text-[#0369A1]"> · Chorus</span>
+                              )}
                           </span>
                           {selected && (
                             <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] font-mono text-[11px] font-semibold text-white tabular-nums">
@@ -494,8 +503,12 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
                 </div>
               ) : (
                 previewSlides.map((slide, idx) => {
-                  const assignedPicId =
-                    pictureIds.length > 0 ? pictureIds[idx % pictureIds.length] : null;
+                  const assignedPicId = getPictureIdForSlide(
+                    pictureIds,
+                    previewSlides,
+                    idx,
+                    hasChorus && chorus.trim().length > 0,
+                  );
                   const assignedPic = assignedPicId ? pictureMap.get(assignedPicId) : null;
                   const slideSide =
                     imagePosition === 'alternate'

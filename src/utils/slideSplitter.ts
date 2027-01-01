@@ -419,3 +419,31 @@ export function getHiddenStats(
     allHidden: totalWords > 0 && remainingWords === 0,
   };
 }
+
+export function getPictureIdForSlide(
+  pictureIds: string[],
+  slides: LyricSlide[],
+  slideIndex: number,
+  hasChorus: boolean,
+): string | null {
+  if (!pictureIds || pictureIds.length === 0) return null;
+  const slide = slides[slideIndex];
+  if (!slide) return null;
+
+  if (!hasChorus || pictureIds.length === 1) {
+    return pictureIds[slideIndex % pictureIds.length];
+  }
+
+  if (slide.isChorus) {
+    return pictureIds[pictureIds.length - 1];
+  }
+
+  const versePool = pictureIds.slice(0, -1);
+  let verseOrder = 0;
+  for (let i = 0; i < slideIndex; i++) {
+    if (!slides[i].isChorus) {
+      verseOrder++;
+    }
+  }
+  return versePool[verseOrder % versePool.length];
+}

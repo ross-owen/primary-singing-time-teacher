@@ -56,9 +56,8 @@ export const PictureUploadWidget: React.FC<PictureUploadWidgetProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleSaveFile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!previewUrl || !selectedFile) return;
+  const handleSaveFile = async () => {
+    if (!previewUrl || !selectedFile || uploading) return;
 
     setUploading(true);
     setError(null);
@@ -78,8 +77,8 @@ export const PictureUploadWidget: React.FC<PictureUploadWidgetProps> = ({
     }
   };
 
-  const handleSaveUrl = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveUrl = async () => {
+    if (uploading) return;
     const trimmed = imageUrl.trim();
     if (!trimmed) {
       setError('Please paste an image URL.');
@@ -156,16 +155,22 @@ export const PictureUploadWidget: React.FC<PictureUploadWidgetProps> = ({
       />
 
       {mode === 'url' ? (
-        <form onSubmit={handleSaveUrl} className="space-y-3">
+        <div className="space-y-3">
           <label className="block text-xs font-medium text-slate-700">
             Image URL
             <input
               type="url"
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleSaveUrl();
+                }
+              }}
               placeholder="https://example.com/picture.jpg"
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none"
-              required
             />
           </label>
 
@@ -176,20 +181,28 @@ export const PictureUploadWidget: React.FC<PictureUploadWidgetProps> = ({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void handleSaveUrl();
+                  }
+                }}
                 maxLength={120}
                 placeholder="e.g., Jesus and the Children"
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none"
               />
             </label>
             <button
-              type="submit"
+              type="button"
+              onClick={() => void handleSaveUrl()}
               disabled={uploading}
               className="rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-medium text-white hover:bg-[#0369A1] disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               {uploading ? 'Saving...' : 'Save from URL'}
             </button>
           </div>
-        </form>
+        </div>
       ) : !previewUrl ? (
         <div
           onDragOver={(e) => {
@@ -227,7 +240,7 @@ export const PictureUploadWidget: React.FC<PictureUploadWidgetProps> = ({
           </button>
         </div>
       ) : (
-        <form onSubmit={handleSaveFile} className="space-y-3">
+        <div className="space-y-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <img
               src={previewUrl}
@@ -241,6 +254,13 @@ export const PictureUploadWidget: React.FC<PictureUploadWidgetProps> = ({
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void handleSaveFile();
+                    }
+                  }}
                   maxLength={120}
                   placeholder="e.g., Jesus Teaching Children"
                   className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-[#0284C7] focus:outline-none"
@@ -259,14 +279,15 @@ export const PictureUploadWidget: React.FC<PictureUploadWidgetProps> = ({
               Cancel
             </button>
             <button
-              type="submit"
+              type="button"
+              onClick={() => void handleSaveFile()}
               disabled={uploading}
               className="rounded-lg bg-[#0284C7] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0369A1] disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               {uploading ? 'Saving...' : 'Save to Library'}
             </button>
           </div>
-        </form>
+        </div>
       )}
 
       {error && (

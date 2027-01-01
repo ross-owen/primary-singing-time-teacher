@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -18,6 +18,7 @@ import {
 import type { PictureItem, Song } from '../types.ts';
 import {
   getHiddenStats,
+  getPictureIdForSlide,
   hideAllWordsOnSlides,
   hideMoreWordsOnSlides,
   splitLyricsIntoSlides,
@@ -389,12 +390,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     currentSlide ? (hiddenMap[currentSlide.key] ?? []) : [],
   );
 
-  // Resolve side picture for current slide
+  // Resolve side picture for current slide (last selected picture reserved for chorus)
   const slidePicture = useMemo(() => {
-    if (!song.pictureIds || song.pictureIds.length === 0) return null;
-    const picId = song.pictureIds[currentSlideIndex % song.pictureIds.length];
-    return pictureMap.get(picId) ?? null;
-  }, [song.pictureIds, currentSlideIndex, pictureMap]);
+    const picId = getPictureIdForSlide(song.pictureIds ?? [], slides, currentSlideIndex, hasChorus);
+    return picId ? (pictureMap.get(picId) ?? null) : null;
+  }, [song.pictureIds, slides, currentSlideIndex, hasChorus, pictureMap]);
 
   const effectiveSide: 'left' | 'right' =
     song.imagePosition === 'alternate'
@@ -407,22 +407,83 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
   const hasValidPicture = Boolean(slidePicture && !failedImages[slidePicture.id]);
 
-  // Adaptive lyric text size based on slide word/line density so slides always fit cleanly
-  const lyricSizeClass = useMemo(() => {
-    if (!currentSlide) return 'text-4xl';
-    const wc = currentSlide.wordCount;
-    const lc = currentSlide.lines.filter((l) => l.tokens.length > 0).length;
-    if (wc <= 14 && lc <= 3) {
-      return 'text-[clamp(2rem,3.6vw,3.5rem)] leading-[1.48]';
+  const mainRef = useRef<HTMLElement | null>(null);
+  const lyricsColRef = useRef<HTMLDivElement | null>(null);
+  const measurerRef = useRef<HTMLDivElement | null>(null);
+  const [fittedFontSize, setFittedFontSize] = useState<number>(48);
+
+  const measureBestFontSize = useCallback(() => {
+    const mainEl = mainRef.current;
+    const colEl = lyricsColRef.current;
+    const measurerEl = measurerRef.current;
+    if (!mainEl || !colEl || !measurerEl || slides.length === 0) return;
+
+    const colWidth = colEl.clientWidth;
+    const availHeight = mainEl.clientHeight - 64;
+    if (colWidth <= 0 || availHeight <= 0) return;
+
+    measurerEl.style.width = `${colWidth}px`;
+    const slideNodes = Array.from(measurerEl.children) as HTMLElement[];
+    if (slideNodes.length === 0) return;
+
+    const fitsAt = (sizePx: number): boolean => {
+      measurerEl.style.fontSize = `${sizePx}px`;
+      for (const node of slideNodes) {
+        if (node.scrollHeight > availHeight || node.scrollWidth > colWidth + 2) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    let lo = 22;
+    let hi = 112;
+    let best = lo;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (fitsAt(mid)) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
     }
-    if (wc <= 24 && lc <= 4) {
-      return 'text-[clamp(1.75rem,3vw,2.9rem)] leading-[1.52]';
+
+    setFittedFontSize(best);
+  }, [slides]);
+
+  // Measure before paint whenever slides, layout, or end-round visibility changes
+  useLayoutEffect(() => {
+    if (showEndRoundPanel) return;
+    measureBestFontSize();
+  }, [showEndRoundPanel, hasValidPicture, currentSlideIndex, measureBestFontSize]);
+
+  // Re-measure on window/container resize (e.g., entering fullscreen or casting to a TV) and font load
+  useEffect(() => {
+    if (showEndRoundPanel) return;
+    const handleResize = () => measureBestFontSize();
+    window.addEventListener('resize', handleResize);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(handleResize);
+      if (mainRef.current) observer.observe(mainRef.current);
+      if (lyricsColRef.current) observer.observe(lyricsColRef.current);
     }
-    if (wc <= 38 && lc <= 6) {
-      return 'text-[clamp(1.45rem,2.4vw,2.35rem)] leading-[1.5]';
+
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) measureBestFontSize();
+      });
     }
-    return 'text-[clamp(1.2rem,2vw,1.9rem)] leading-[1.42]';
-  }, [currentSlide]);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', handleResize);
+      observer?.disconnect();
+    };
+  }, [showEndRoundPanel, measureBestFontSize]);
 
   return (
     <div
@@ -482,7 +543,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       </header>
 
       {/* Main Slide Canvas */}
-      <main className="flex flex-1 items-center justify-center overflow-hidden px-6 py-6 md:px-12 lg:px-16">
+      <main
+        ref={mainRef}
+        className="relative flex flex-1 items-center justify-center overflow-hidden px-6 py-6 md:px-10 lg:px-14"
+      >
         {showEndRoundPanel ? (
           <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
             <div className="text-center">
@@ -632,7 +696,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         ) : !currentSlide ? (
           <p className="text-base text-slate-500">This song does not have any lyrics yet.</p>
         ) : (
-          <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
+          <div className="mx-auto grid w-full max-w-[92rem] grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
             {hasValidPicture && slidePicture && effectiveSide === 'left' && (
               <div className="flex items-center justify-center lg:col-span-5">
                 <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
@@ -651,17 +715,21 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
             {/* Lyrics Column */}
             <div
-              className={`flex flex-col justify-center ${
-                hasValidPicture ? 'lg:col-span-7 text-left' : 'lg:col-span-12 text-center mx-auto max-w-4xl'
+              ref={lyricsColRef}
+              className={`flex min-w-0 flex-col justify-center ${
+                hasValidPicture ? 'lg:col-span-7 text-left' : 'lg:col-span-12 text-center mx-auto w-full max-w-6xl'
               }`}
             >
-              <div className={`font-display font-semibold tracking-tight ${lyricSizeClass}`}>
+              <div
+                className="font-display font-semibold tracking-tight leading-[1.28]"
+                style={{ fontSize: `${fittedFontSize}px` }}
+              >
                 {currentSlide.lines.map((line, lineIdx) => {
                   if (line.tokens.length === 0) {
-                    return <div key={lineIdx} className="h-4" aria-hidden="true" />;
+                    return <div key={lineIdx} className="h-[0.6em]" aria-hidden="true" />;
                   }
                   return (
-                    <p key={lineIdx} className="mb-3 last:mb-0">
+                    <p key={lineIdx} className="mb-[0.32em] last:mb-0">
                       {line.tokens.map((token, tokenIdx) => {
                         if (!token.isWord) {
                           return <span key={tokenIdx}>{token.text}</span>;
@@ -701,6 +769,30 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Hidden measurer matching real lyric typography to find max consistent size */}
+        {!showEndRoundPanel && slides.length > 0 && (
+          <div
+            ref={measurerRef}
+            aria-hidden="true"
+            className="pointer-events-none invisible fixed left-0 top-0 -z-10 font-display font-semibold tracking-tight leading-[1.28]"
+          >
+            {slides.map((slide) => (
+              <div key={slide.key}>
+                {slide.lines.map((line, lineIdx) => {
+                  if (line.tokens.length === 0) {
+                    return <div key={lineIdx} className="h-[0.6em]" />;
+                  }
+                  return (
+                    <p key={lineIdx} className="mb-[0.32em] last:mb-0">
+                      {line.tokens.map((token) => token.text).join('')}
+                    </p>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         )}
 
