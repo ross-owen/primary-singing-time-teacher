@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Check, Eye, EyeOff, X } from 'lucide-react';
 import type { CreateSongInput, ImagePosition, PictureItem, Song } from '../types.ts';
 import {
+  CHORUS_MARKER,
+  hasChorusMarkers,
   hasManualPageBreaks,
   PAGE_BREAK_MARKER,
   splitLyricsIntoSlides,
@@ -47,6 +49,10 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
     () => hasManualPageBreaks(lyrics) || hasManualPageBreaks(activeChorus),
     [lyrics, activeChorus],
   );
+  const usingManualChorus = useMemo(
+    () => hasChorus && hasChorusMarkers(lyrics),
+    [hasChorus, lyrics],
+  );
 
   const previewSlides = useMemo(
     () =>
@@ -61,9 +67,10 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
     el: HTMLTextAreaElement | null,
     currentValue: string,
     setValue: React.Dispatch<React.SetStateAction<string>>,
+    marker: string,
   ) => {
     if (!el) {
-      setValue((prev) => `${prev}${prev.endsWith('\n') || !prev ? '' : '\n'}${PAGE_BREAK_MARKER}\n`);
+      setValue((prev) => `${prev}${prev.endsWith('\n') || !prev ? '' : '\n'}${marker}\n`);
       return;
     }
 
@@ -73,7 +80,7 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
     const after = currentValue.slice(end);
     const prefix = before.length === 0 || before.endsWith('\n') ? '' : '\n';
     const suffix = '\n';
-    const insertText = `${prefix}${PAGE_BREAK_MARKER}${suffix}`;
+    const insertText = `${prefix}${marker}${suffix}`;
     const nextValue = `${before}${insertText}${after}`;
     const nextCursor = before.length + insertText.length;
 
@@ -85,11 +92,15 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
   };
 
   const handleInsertPageBreak = () => {
-    insertMarkerIntoField(lyricsRef.current, lyrics, setLyrics);
+    insertMarkerIntoField(lyricsRef.current, lyrics, setLyrics, PAGE_BREAK_MARKER);
+  };
+
+  const handleInsertChorusMarker = () => {
+    insertMarkerIntoField(lyricsRef.current, lyrics, setLyrics, CHORUS_MARKER);
   };
 
   const handleInsertChorusPageBreak = () => {
-    insertMarkerIntoField(chorusRef.current, chorus, setChorus);
+    insertMarkerIntoField(chorusRef.current, chorus, setChorus, PAGE_BREAK_MARKER);
   };
 
   const pictureMap = useMemo(() => {
@@ -204,21 +215,41 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
                 <label htmlFor="song-lyrics-textarea" className="text-sm font-medium text-slate-800">
                   Lyrics
                 </label>
-                <button
-                  type="button"
-                  onClick={handleInsertPageBreak}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-[#0284C7] hover:bg-sky-50 hover:text-[#0369A1] whitespace-nowrap shrink-0"
-                >
-                  <span className="font-mono font-semibold text-[#0284C7]" aria-hidden="true">
-                    {PAGE_BREAK_MARKER}
-                  </span>
-                  Insert Page Break
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasChorus && (
+                    <button
+                      type="button"
+                      onClick={handleInsertChorusMarker}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-[#0284C7] hover:bg-sky-50 hover:text-[#0369A1] whitespace-nowrap shrink-0"
+                    >
+                      <span aria-hidden="true">{CHORUS_MARKER}</span>
+                      Insert Chorus
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleInsertPageBreak}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-[#0284C7] hover:bg-sky-50 hover:text-[#0369A1] whitespace-nowrap shrink-0"
+                  >
+                    <span className="font-mono font-semibold text-[#0284C7]" aria-hidden="true">
+                      {PAGE_BREAK_MARKER}
+                    </span>
+                    Insert Page Break
+                  </button>
+                </div>
               </div>
               <p className="mt-1 text-xs text-slate-500">
                 {usingManualBreaks
                   ? `Manual breaks active — slides break only at ${PAGE_BREAK_MARKER} unless a section is too long to fit.`
                   : `Separate verses with blank lines, or add ${PAGE_BREAK_MARKER} anywhere to control exact slide breaks.`}
+                {hasChorus && (
+                  <>
+                    {' '}
+                    {usingManualChorus
+                      ? `Chorus inserts only at ${CHORUS_MARKER}.`
+                      : `Use ${CHORUS_MARKER} to place the chorus exactly where you want it.`}
+                  </>
+                )}
               </p>
               <textarea
                 id="song-lyrics-textarea"
@@ -265,8 +296,18 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({
               {hasChorus ? (
                 <div className="mt-2">
                   <p className="text-xs text-slate-500">
-                    Repeats automatically after each verse (separated by blank lines or{' '}
-                    <span className="font-mono font-semibold text-slate-700">{PAGE_BREAK_MARKER}</span>).
+                    {usingManualChorus ? (
+                      <>
+                        Manual placement active — chorus inserts only where you placed{' '}
+                        <span aria-hidden="true">{CHORUS_MARKER}</span> in the lyrics.
+                      </>
+                    ) : (
+                      <>
+                        Repeats after each verse (blank lines or{' '}
+                        <span className="font-mono font-semibold text-slate-700">{PAGE_BREAK_MARKER}</span>),
+                        or place <span aria-hidden="true">{CHORUS_MARKER}</span> in the lyrics to insert it only there.
+                      </>
+                    )}{' '}
                     You can hide or show the chorus anytime while presenting.
                   </p>
                   <textarea

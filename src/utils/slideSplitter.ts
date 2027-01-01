@@ -122,6 +122,7 @@ function tokenizeSlideText(text: string): { lines: LyricLine[]; wordCount: numbe
 }
 
 export const PAGE_BREAK_MARKER = '¶';
+export const CHORUS_MARKER = '🅲';
 
 // Generous safety cap used only when manual ¶ breaks are present so a slide
 // only auto-splits if it genuinely has too much text to fit cleanly on screen.
@@ -130,6 +131,10 @@ const MANUAL_OVERFLOW_MAX_LINES = 8;
 
 export function hasManualPageBreaks(lyrics: string): boolean {
   return lyrics.includes(PAGE_BREAK_MARKER);
+}
+
+export function hasChorusMarkers(lyrics: string): boolean {
+  return lyrics.includes(CHORUS_MARKER);
 }
 
 function autoSplitBlock(
@@ -293,13 +298,37 @@ export function splitLyricsIntoSlides(
   const rawSlides: Array<{ key: string; text: string; isChorus: boolean }> = [];
 
   if (!normalizedChorus) {
-    const blocks = splitTextIntoSlideBlocks(normalizedLyrics, maxWords);
+    const cleaned = normalizedLyrics.replaceAll(CHORUS_MARKER, '').trim();
+    const blocks = splitTextIntoSlideBlocks(cleaned, maxWords);
     blocks.forEach((text, i) => {
       rawSlides.push({ key: `v-0-${i}`, text, isChorus: false });
     });
+  } else if (hasChorusMarkers(normalizedLyrics)) {
+    const chorusBlocks = showChorus
+      ? splitTextIntoSlideBlocks(normalizedChorus.replaceAll(CHORUS_MARKER, ''), maxWords)
+      : [];
+    const sections = normalizedLyrics.split(CHORUS_MARKER);
+
+    sections.forEach((sectionText, partIdx) => {
+      const cleanedSection = sectionText.trim();
+      if (cleanedSection.replaceAll(PAGE_BREAK_MARKER, '').trim().length > 0) {
+        const verseSlides = splitTextIntoSlideBlocks(cleanedSection, maxWords);
+        verseSlides.forEach((text, sIdx) => {
+          rawSlides.push({ key: `v-${partIdx}-${sIdx}`, text, isChorus: false });
+        });
+      }
+
+      if (partIdx < sections.length - 1 && showChorus && chorusBlocks.length > 0) {
+        chorusBlocks.forEach((text, cIdx) => {
+          rawSlides.push({ key: `c-${partIdx}-${cIdx}`, text, isChorus: true });
+        });
+      }
+    });
   } else {
     const verseBlocks = splitLyricsIntoVerseBlocks(normalizedLyrics);
-    const chorusBlocks = showChorus ? splitTextIntoSlideBlocks(normalizedChorus, maxWords) : [];
+    const chorusBlocks = showChorus
+      ? splitTextIntoSlideBlocks(normalizedChorus.replaceAll(CHORUS_MARKER, ''), maxWords)
+      : [];
 
     verseBlocks.forEach((verseText, vIdx) => {
       const verseSlides = splitTextIntoSlideBlocks(verseText, maxWords);

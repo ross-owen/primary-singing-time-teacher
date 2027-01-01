@@ -478,7 +478,7 @@ export default function App() {
                           </div>
 
                           <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-600">
-                            {song.lyrics.replace(/\s*¶\s*/g, ' ').trim()}
+                            {song.lyrics.replace(/\s*[¶🅲]\s*/g, ' ').trim()}
                           </p>
                         </div>
 
